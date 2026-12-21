@@ -36,6 +36,15 @@ test("source projection keeps source events and uses the normal single-line styl
   assert.doesNotMatch(output, /OtohaTranslation,,0,0,0,,译文/);
 });
 
+test("top-aligned single captions keep the outer margin in either language", () => {
+  const top = bilingual.replace(",2,48,48,74,1", ",8,48,48,20,1")
+    .replace(",2,48,48,20,1", ",8,48,48,74,1");
+  for (const mode of ["source", "translation"]) {
+    assert.match(renderSubtitleMode(top, mode), /Style: OtohaSingle,Arial,34,&H00FFFFFF,.*,8,48,48,20,1/);
+    assert.match(renderSubtitleMode(bilingual, mode), /Style: OtohaSingle,Arial,34,&H00FFFFFF,.*,2,48,48,20,1/);
+  }
+});
+
 test("translation projection keeps translation events and retains commas and line breaks", () => {
   const output = renderSubtitleMode(bilingual, "translation");
   assert.match(output, /Style: OtohaSingle,Arial,34,&H00FFFFFF/);

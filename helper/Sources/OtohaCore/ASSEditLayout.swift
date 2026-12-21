@@ -7,6 +7,7 @@ struct ASSEditLayout {
         let left: Double
         let right: Double
         let scale: Double
+        let bold: Bool
     }
     private let width: Double
     private let styles: [String: Style]
@@ -33,20 +34,21 @@ struct ASSEditLayout {
                   let left = Double(fields["marginl"] ?? ""), left.isFinite, left >= 0,
                   let right = Double(fields["marginr"] ?? ""), right.isFinite, right >= 0,
                   let scale = Double(fields["scalex"] ?? "100"), scale.isFinite, (1...1000).contains(scale) else { throw ASSEditError.invalidDocument }
-            styles[name] = Style(font: font, size: Int(size.rounded()), left: left, right: right, scale: scale / 100)
+            styles[name] = Style(font: font, size: Int(size.rounded()), left: left, right: right, scale: scale / 100,
+                                 bold: (Int(fields["bold"] ?? "") ?? 0) != 0)
         }
         guard let width, width.isFinite, (1...1_000_000).contains(width), styles.count == 2 else { throw ASSEditError.invalidDocument }
         self.width = width; self.styles = styles
     }
 
-    mutating func wrapped(_ value: String, style name: String, left: Double?, right: Double?) -> String {
+    mutating func wrapped(_ value: String, style name: String, left: Double?, right: Double?, wrapASCII: Bool = false) -> String {
         guard let style = styles[name] else { return value }
         let left = left.flatMap { $0 > 0 ? $0 : nil } ?? style.left
         let right = right.flatMap { $0 > 0 ? $0 : nil } ?? style.right
         let key = "\(name):\(left):\(right)"
         var breaker = breakers[key] ?? SubtitleLineBreaker(fontSize: style.size, width: (width - left - right - 10) / style.scale, fontName: style.font)
         let wrapped = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            .components(separatedBy: "\n").flatMap { breaker.lines($0) }.joined(separator: "\n")
+            .components(separatedBy: "\n").flatMap { breaker.lines($0, wrapASCII: wrapASCII, bold: style.bold) }.joined(separator: "\n")
         breakers[key] = breaker
         return wrapped
     }

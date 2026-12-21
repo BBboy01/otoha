@@ -68,8 +68,70 @@
     </section>
     <section>
       <h2>字幕样式</h2>
-      <label for="subtitle-font">字体</label>
-      <input id="subtitle-font" type="text" list="subtitle-fonts" value="Arial" maxlength="128" autocomplete="off" spellcheck="false" disabled />
+      <div class="style-panel">
+        <div class="style-header">
+          <span>预览</span>
+          <button id="subtitle-style-reset" type="button" disabled>恢复默认</button>
+        </div>
+        <div class="style-preview" role="img" aria-label="双语字幕预览">
+          <div class="preview-caption">
+            <div class="style-preview-source" lang="en">The sun is rising over the mountains.</div>
+            <div class="style-preview-translation">太阳正从群山间升起。</div>
+          </div>
+        </div>
+        <div class="style-row">
+          <label for="subtitle-scale">字号</label>
+          <div class="range-row">
+            <input id="subtitle-scale" type="range" min="50" max="300" step="1" value="100" disabled />
+            <input id="subtitle-scale-value" type="number" min="50" max="300" step="1" value="100" aria-label="字号百分比" required disabled />
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+        <div class="style-row">
+          <label for="subtitle-opacity">背景不透明度</label>
+          <div class="range-row">
+            <input id="subtitle-opacity" type="range" min="0" max="100" step="1" value="0" disabled />
+            <input id="subtitle-opacity-value" type="number" min="0" max="100" step="1" value="0" aria-label="背景不透明度百分比" required disabled />
+            <span aria-hidden="true">%</span>
+          </div>
+        </div>
+        <div class="style-row">
+          <span id="weight-label">字重</span>
+          <div class="style-segments" role="radiogroup" aria-labelledby="weight-label">
+            <label><input type="radio" name="weight" value="regular" checked disabled /><span>常规</span></label>
+            <label><input type="radio" name="weight" value="medium" disabled /><span>中等</span></label>
+            <label><input type="radio" name="weight" value="bold" disabled /><span>粗体</span></label>
+          </div>
+        </div>
+        <div class="style-row">
+          <span id="position-label">位置</span>
+          <div class="style-segments" role="radiogroup" aria-labelledby="position-label">
+            <label><input type="radio" name="position" value="top" disabled /><span>顶部</span></label>
+            <label><input type="radio" name="position" value="bottom" checked disabled /><span>底部</span></label>
+          </div>
+        </div>
+        <div class="style-row">
+          <span id="lines-label">每种语言最大行数</span>
+          <div class="style-segments" role="radiogroup" aria-labelledby="lines-label">
+            <label><input type="radio" name="maxLines" value="0" checked disabled /><span>不限</span></label>
+            <label><input type="radio" name="maxLines" value="1" disabled /><span>1</span></label>
+            <label><input type="radio" name="maxLines" value="2" disabled /><span>2</span></label>
+            <label><input type="radio" name="maxLines" value="3" disabled /><span>3</span></label>
+          </div>
+        </div>
+        <div class="style-row">
+          <label for="subtitle-font">字体</label>
+          <input id="subtitle-font" type="text" list="subtitle-fonts" value="Arial" maxlength="128" autocomplete="off" spellcheck="false" disabled />
+        </div>
+        <div class="style-row">
+          <label for="subtitle-color">文字颜色</label>
+          <input id="subtitle-color" type="color" value="#ffffff" list="subtitle-colors" disabled />
+        </div>
+        <div class="style-row">
+          <label for="subtitle-dim-source">弱化原文</label>
+          <input id="subtitle-dim-source" type="checkbox" role="switch" checked disabled />
+        </div>
+      </div>
       <datalist id="subtitle-fonts">
         <option value="Arial"></option>
         <option value="Helvetica"></option>
@@ -79,31 +141,13 @@
         <option value="Songti SC"></option>
         <option value="Menlo"></option>
       </datalist>
-      <label for="subtitle-scale">字号</label>
-      <div class="range-row">
-        <input id="subtitle-scale" type="range" min="50" max="300" step="1" value="100" disabled />
-        <div class="scale-value">
-          <input id="subtitle-scale-value" type="number" min="50" max="300" step="1" value="100" aria-label="字号百分比" required disabled />
-          <span aria-hidden="true">%</span>
-        </div>
-      </div>
-      <label for="subtitle-color">文字颜色</label>
-      <input id="subtitle-color" type="color" value="#ffffff" list="subtitle-colors" disabled />
       <datalist id="subtitle-colors">
         <option value="#ffffff"></option>
         <option value="#ffe066"></option>
         <option value="#a8e6cf"></option>
         <option value="#a8d8ff"></option>
       </datalist>
-      <label class="check-row"><input id="subtitle-background" type="checkbox" disabled /> 半透明黑底</label>
-      <label class="check-row"><input id="subtitle-dim-source" type="checkbox" checked disabled /> 弱化原文</label>
-      <div class="style-preview" role="img" aria-label="字幕样式预览：The world is full of small wonders. 世界充满了微小的美好。">
-        <div class="style-preview-source"><span>The world is full of small wonders.</span></div>
-        <div class="style-preview-translation"><span>世界充满了微小的美好。</span></div>
-      </div>
-      <p>固定示例预览，实际排版以播放器为准。设置保存后返回播放窗口应用，无需重新生成；原字幕文件不变。字体不可用时由播放器回退。</p>
-      <button id="subtitle-style-reset" type="button" disabled>恢复默认样式</button>
-      <p id="subtitle-style-status" role="status"></p>
+      <p id="subtitle-style-status" role="status">返回播放窗口后应用，原字幕文件不变。</p>
     </section>
     <script src="subtitle-style.js"></script>
     <script src="preferences-style.js"></script>

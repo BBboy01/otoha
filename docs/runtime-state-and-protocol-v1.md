@@ -88,7 +88,7 @@
 | `sourceLanguage` / `targetLanguage` | string | BCP-47 风格语言标识；`source` 不要求目标语言，其余模式必须不同 |
 | `subtitleScale` | number | 0.5 到 3.0 |
 | `subtitleFont` | string | 可选，默认 Arial；1 到 128 个字符，不含逗号或控制字符，应用于 ASS 样式与换行测量 |
-| `subtitleStyle` | object | 可选，`font`、`scale`、`color`（#RRGGBB）、`background`、`dimSource`；优先用于最终 ASS 样式 |
+| `subtitleStyle` | object | 可选，包含 `font`、`scale`、`color`（#RRGGBB）、`dimSource`。扩展字段为 `backgroundOpacity`（0–100，缺省兼容布尔值 `background`）、`weight`（regular、medium、bold）、`position`（bottom、top）、`maxLines`（每种语言 1–3 行，0 不限）。medium 和分屏只用于播放副本。 |
 | `videoWidth` / `videoHeight` | integer? | IINA 当前视频尺寸，用宽高比计算 ASS 逻辑画布与可用文字宽度；缺失或无效时使用 1920×1080 基准，同一比例不因像素分辨率改变排版 |
 | `outputDirectoryPath` | string? | 空值表示 `~/Library/Application Support/Otoha/Subtitles` |
 | `cancellationFilePath` | string | 当前任务的取消标记文件 |

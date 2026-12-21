@@ -29,10 +29,22 @@ try {
   assert.match(result, /Dialogue: 0,0:00:00.00,0:01:00.00,OtohaTranslation/);
   assert.match(result, /世界充满了微小的美好/);
   assert.equal(JSON.parse(fs.readFileSync(input, "utf8")).content, original);
+  const content = original.replace("The world is full of small wonders. 字幕のスタイルを調整できます。", "One, two\\NThree\\NFour");
+  const pagedStyle = {font: "Arial", scale: 1, color: "#FFFFFF", dimSource: true, backgroundOpacity: 76,
+    weight: "medium", position: "top", maxLines: 2};
+  fs.writeFileSync(input, JSON.stringify({content, style: pagedStyle}));
+  execFileSync(helper, ["--style-subtitle-file", input, output], {timeout: 30000});
+  const paged = fs.readFileSync(output, "utf8");
+  assert.match(paged, /Style: OtohaSource,Arial,38,.*&H3D000000,&H3D000000,0,.*8,96,96,20,1/);
+  assert.match(paged, /Style: OtohaTranslation,Arial,34,.*8,96,96,74,1/);
+  assert.match(paged, /Dialogue: 0,0:00:00.00,0:00:30.00,OtohaSource,.*\{\\b500\}One, two\\NThree/);
+  assert.match(paged, /Dialogue: 0,0:00:30.00,0:01:00.00,OtohaSource,.*\{\\b500\}Four/);
+  assert.match(paged, /Dialogue: 0,0:00:00.00,0:01:00.00,OtohaTranslation,.*\{\\b500\}世界充满了微小的美好/);
+  assert.equal(JSON.parse(fs.readFileSync(input, "utf8")).content, content);
   fs.writeFileSync(input, JSON.stringify({content: original, style: {...style, color: "bad"}}));
   const failed = spawnSync(helper, ["--style-subtitle-file", input, output], {timeout: 30000});
   assert.notEqual(failed.status, 0);
-  assert.equal(fs.readFileSync(output, "utf8"), result);
+  assert.equal(fs.readFileSync(output, "utf8"), paged);
   const outside = spawnSync(helper, ["--style-subtitle-file", input, "/tmp/unauthorized-style.json"], {timeout: 30000});
   assert.notEqual(outside.status, 0);
   console.log("Packaged subtitle style CLI passed: styling, original content, invalid color and output path validation.");

@@ -146,6 +146,8 @@ public enum ASSError: Error, Equatable, LocalizedError {
     case invalidScale
     case invalidFontName
     case invalidColor
+    case invalidBackgroundOpacity
+    case invalidMaxLines
 
     public var errorDescription: String? {
         switch self {
@@ -155,6 +157,8 @@ public enum ASSError: Error, Equatable, LocalizedError {
         case .invalidScale: "字幕字号比例无效。"
         case .invalidFontName: "字幕字体名称无效。"
         case .invalidColor: "字幕文字颜色无效。"
+        case .invalidBackgroundOpacity: "字幕背景不透明度无效。"
+        case .invalidMaxLines: "字幕最大行数无效。"
         }
     }
 }

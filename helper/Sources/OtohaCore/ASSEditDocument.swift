@@ -127,6 +127,62 @@ public struct ASSEditDocument {
         return result.joined(separator: newline)
     }
 
+    func styledEvents(style: SubtitleStyle, forPlayback: Bool) throws -> String {
+        var result = lines
+        var layout = layout
+        let limit = forPlayback ? style.maxLines : 0
+        let weight = forPlayback && style.weight == .medium ? "{\\b500}" : ""
+        var bytes = 0
+
+        func render(_ event: Event) throws -> String {
+            guard !event.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !event.text.contains("\0") else { throw ASSEditError.invalidEdits }
+            let text = layout.wrapped(event.text, style: event.style, left: event.left, right: event.right, wrapASCII: limit > 0)
+            var fields = event.fields
+            let rows = limit > 0 ? text.components(separatedBy: "\n").filter {
+                !$0.trimmingCharacters(in: .whitespaces).isEmpty
+            } : [text]
+            guard limit > 0, rows.count > limit else {
+                fields[event.textIndex] = weight + Self.encodeText(rows.joined(separator: "\n"))
+                return event.prefix + fields.joined(separator: ",")
+            }
+            guard let start = Int64(exactly: (event.start * 100).rounded()),
+                  let end = Int64(exactly: (event.end * 100).rounded()),
+                  end > start else { throw ASSError.invalidTimeRange }
+
+            // ASS timestamps have centisecond precision. Keep all text even when a cue is too short to page.
+            let duration = end - start
+            let pageSize = max(limit, (rows.count - 1) / Int(duration) + 1)
+            let count = Int64((rows.count - 1) / pageSize + 1)
+            var pages: [String] = []
+            for offset in stride(from: 0, to: rows.count, by: pageSize) {
+                let page = Int64(pages.count + 1)
+                let boundary = start + duration / count * page + duration % count * page / count
+                fields[event.textIndex] = weight + Self.encodeText(rows[offset...].prefix(pageSize).joined(separator: "\n"))
+                fields[event.endIndex] = Self.timestamp(boundary)
+                let dialogue = event.prefix + fields.joined(separator: ",")
+                bytes += dialogue.utf8.count
+                guard bytes <= ASSEditStore.maximumBytes else { throw ASSEditError.tooLarge }
+                pages.append(dialogue)
+                fields[event.startIndex] = fields[event.endIndex]
+            }
+            return pages.joined(separator: newline)
+        }
+
+        for pair in pairs {
+            if let translation = pair.translation {
+                // The first event owns the edge in libass when multi-line subtitles collide.
+                let first = min(pair.source.line, translation.line)
+                let last = max(pair.source.line, translation.line)
+                result[first] = try render(style.position == .top ? pair.source : translation)
+                result[last] = try render(style.position == .top ? translation : pair.source)
+            } else {
+                result[pair.source.line] = try render(pair.source)
+            }
+        }
+        return result.joined(separator: newline)
+    }
+
     public func replacingCues(_ edits: [ASSEditCue]) throws -> String {
         guard !edits.isEmpty, edits.count <= 100_000, Set(edits.map(\.id)).count == edits.count else { throw ASSEditError.invalidEdits }
         let known = Dictionary(uniqueKeysWithValues: cues.enumerated().map { ($0.element.id, $0.offset) })
@@ -162,8 +218,8 @@ public struct ASSEditDocument {
             let startTicks = Int64((cue.start * 100).rounded())
             let endTicks = Int64((cue.end * 100).rounded())
             guard endTicks > startTicks else { throw ASSEditError.invalidEdits }
-            let values = (pair.translation.map { [($0, cue.translation)] } ?? []) + [(pair.source, cue.source)]
-            for (event, text) in values {
+            let values = [(pair.source, cue.source)] + (pair.translation.map { [($0, cue.translation)] } ?? [])
+            for (event, text) in values.sorted(by: { $0.0.line < $1.0.line }) {
                 var fields = event.fields
                 fields[event.startIndex] = Self.timestamp(startTicks)
                 fields[event.endIndex] = Self.timestamp(endTicks)
