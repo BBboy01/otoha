@@ -19,7 +19,7 @@ enum SubtitleStyleCLI {
             let data = try Data(contentsOf: input)
             guard data.count <= ASSEditStore.maximumBytes * 2 else { throw ASSEditError.tooLarge }
             let request = try JSONDecoder().decode(Request.self, from: data)
-            let content = try request.style.applying(to: request.content)
+            let content = try request.style.applying(to: request.content, forPlayback: true)
             guard content.utf8.count <= ASSEditStore.maximumBytes else { throw ASSEditError.tooLarge }
             try Data(content.utf8).write(to: output, options: .atomic)
         } catch {

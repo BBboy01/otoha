@@ -1,13 +1,14 @@
 :root {
   color-scheme: light dark;
   --otoha-subtitle-preview-scale: 1;
-  --otoha-preferences-scale-width: 100px;
+  --otoha-preferences-control-width: 224px;
   --otoha-subtitle-preview-color: #ffffff;
-  --otoha-subtitle-preview-surface: #44494d;
-  --otoha-subtitle-preview-background: rgba(0, 0, 0, 0.5);
-  --otoha-subtitle-preview-source-opacity: 0.6863;
-  --otoha-subtitle-preview-source-size: 19px;
-  --otoha-subtitle-preview-translation-size: 17px;
+  --otoha-subtitle-preview-surface: linear-gradient(115deg, #1d365e, #40506a);
+  --otoha-subtitle-preview-height: 156px;
+  --otoha-subtitle-preview-opacity: 0;
+  --otoha-subtitle-preview-lines: 3;
+  --otoha-subtitle-preview-source-size: 17px;
+  --otoha-subtitle-preview-translation-size: 15px;
   --otoha-subtitle-preview-shadow: 0 1px 2px #000000;
 
   --otoha-space-unit: 4px;
@@ -206,7 +207,7 @@
   --otoha-dialog-width: 400px;
   --otoha-dialog-width-wide: 460px;
   --otoha-preferences-max-width: 720px;
-  --otoha-preferences-output-width: 48px;
+  --otoha-preferences-output-width: 36px;
   --otoha-status-min-height: 54px;
   --otoha-editor-viewport-inset: 29px;
   --otoha-editor-status-height: 19px;
@@ -219,6 +220,57 @@
   color: var(--otoha-color-text);
   background: var(--otoha-color-surface);
   accent-color: var(--otoha-control-accent);
+}
+
+input[role="switch"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: var(--otoha-switch-width);
+  height: var(--otoha-switch-height);
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--otoha-switch-height);
+  background: var(--otoha-color-text-secondary);
+  transition: background var(--otoha-motion-cue-text-duration) ease;
+}
+input[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: var(--otoha-switch-inset);
+  left: var(--otoha-switch-inset);
+  width: calc(var(--otoha-switch-height) - 2 * var(--otoha-switch-inset));
+  height: calc(var(--otoha-switch-height) - 2 * var(--otoha-switch-inset));
+  border-radius: var(--otoha-radius-circle);
+  background: var(--otoha-color-field);
+  transition: transform var(--otoha-motion-cue-text-duration)
+    var(--otoha-motion-cue-ease);
+}
+input[role="switch"]:checked {
+  background: var(--otoha-color-accent);
+}
+input[role="switch"]:checked::before {
+  background: var(--otoha-color-on-accent);
+  transform: translateX(
+    calc(var(--otoha-switch-width) - var(--otoha-switch-height))
+  );
+}
+input[role="switch"]:focus-visible {
+  outline: var(--otoha-focus-width) solid var(--otoha-color-accent);
+  outline-offset: var(--otoha-focus-offset);
+}
+@media (prefers-reduced-motion: reduce) {
+  input[role="switch"],
+  input[role="switch"]::before {
+    transition: none;
+  }
+}
+
+.style-preview {
+  --otoha-subtitle-preview-background: rgb(0 0 0 / var(--otoha-subtitle-preview-opacity));
+  --otoha-subtitle-preview-dimmed: color-mix(in srgb, var(--otoha-subtitle-preview-color) 68.63%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {

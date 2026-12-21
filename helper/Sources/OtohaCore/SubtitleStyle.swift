@@ -1,16 +1,43 @@
 import Foundation
 
 public struct SubtitleStyle: Codable, Sendable {
+    public enum Weight: String, Codable, Sendable { case regular, medium, bold }
+    public enum Position: String, Codable, Sendable { case bottom, top }
+
     public let font: String
     public let scale: Double
     public let color: String
-    public let background: Bool
+    public let backgroundOpacity: Int
     public let dimSource: Bool
+    public let weight: Weight
+    public let position: Position
+    public let maxLines: Int
 
     public init(font: String = "Arial", scale: Double = 1, color: String = "#FFFFFF",
-                background: Bool = false, dimSource: Bool = true) {
+                background: Bool = false, dimSource: Bool = true, backgroundOpacity: Int? = nil,
+                weight: Weight = .regular, position: Position = .bottom, maxLines: Int = 0) {
         self.font = font; self.scale = scale; self.color = color
-        self.background = background; self.dimSource = dimSource
+        self.backgroundOpacity = backgroundOpacity ?? (background ? 50 : 0)
+        self.dimSource = dimSource
+        self.weight = weight; self.position = position; self.maxLines = maxLines
+    }
+
+    private enum LegacyKey: String, CodingKey { case background }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let opacity = try values.decodeIfPresent(Int.self, forKey: .backgroundOpacity)
+            ?? (decoder.container(keyedBy: LegacyKey.self).decodeIfPresent(Bool.self, forKey: .background) == true ? 50 : 0)
+        self.init(
+            font: try values.decode(String.self, forKey: .font),
+            scale: try values.decode(Double.self, forKey: .scale),
+            color: try values.decode(String.self, forKey: .color),
+            dimSource: try values.decode(Bool.self, forKey: .dimSource),
+            backgroundOpacity: opacity,
+            weight: try values.decodeIfPresent(Weight.self, forKey: .weight) ?? .regular,
+            position: try values.decodeIfPresent(Position.self, forKey: .position) ?? .bottom,
+            maxLines: try values.decodeIfPresent(Int.self, forKey: .maxLines) ?? 0
+        )
     }
 
     public func validate() throws {
@@ -19,21 +46,28 @@ public struct SubtitleStyle: Codable, Sendable {
         guard color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil else {
             throw ASSError.invalidColor
         }
+        guard (0...100).contains(backgroundOpacity) else { throw ASSError.invalidBackgroundOpacity }
+        guard (0...3).contains(maxLines) else { throw ASSError.invalidMaxLines }
     }
 
-    public func applying(to content: String) throws -> String {
+    public func applying(to content: String, forPlayback: Bool = false) throws -> String {
         try validate()
         let newline = content.contains("\r\n") ? "\r\n" : "\n"
         var lines = content.components(separatedBy: newline)
-        var inStyles = false, format: [String] = []
+        var section = "", format: [String] = []
+        var wrapStyleLine: Int?
         let rgb = Array(color.dropFirst().uppercased())
         let bgr = String(rgb[4...5] + rgb[2...3] + rgb[0...1])
+        let background = backgroundOpacity > 0
+        let black = String(format: "&H%02X000000", ((100 - backgroundOpacity) * 255 + 50) / 100)
         var found = Set<String>()
         for (index, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") { inStyles = trimmed.lowercased() == "[v4+ styles]"; continue }
-            guard inStyles, let colon = line.firstIndex(of: ":") else { continue }
+            if trimmed.hasPrefix("[") { section = trimmed.lowercased(); continue }
+            guard let colon = line.firstIndex(of: ":") else { continue }
             let kind = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            if section == "[script info]", kind == "wrapstyle" { wrapStyleLine = index }
+            guard section == "[v4+ styles]" else { continue }
             let body = String(line[line.index(after: colon)...])
             if kind == "format" {
                 format = body.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -49,9 +83,12 @@ public struct SubtitleStyle: Codable, Sendable {
             let updates = [
                 "fontname": font, "fontsize": String(Int(((source ? 38.0 : 34.0) * scale).rounded())),
                 "primarycolour": "&H\(source && dimSource ? "50" : "00")\(bgr)",
-                "outlinecolour": background ? "&H80000000" : "&H00000000",
-                "backcolour": "&H80000000", "borderstyle": background ? "3" : "1",
+                "bold": weight == .bold ? "-1" : "0",
+                "outlinecolour": background ? black : "&H00000000",
+                "backcolour": background ? black : "&H80000000", "borderstyle": background ? "3" : "1",
                 "outline": "3.5", "shadow": background ? "0" : "1.5",
+                "alignment": position == .top ? "8" : "2",
+                "marginv": source == (position == .top) ? "20" : "74",
             ]
             for (key, value) in updates {
                 guard let field = format.firstIndex(of: key) else { throw ASSEditError.invalidDocument }
@@ -61,7 +98,14 @@ public struct SubtitleStyle: Codable, Sendable {
             found.insert(name)
         }
         guard found.count == 2 else { throw ASSEditError.invalidDocument }
+        if forPlayback, maxLines > 0 {
+            if let wrapStyleLine {
+                lines[wrapStyleLine] = "WrapStyle: 2"
+            } else if let info = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).lowercased() == "[script info]" }) {
+                lines.insert("WrapStyle: 2", at: info + 1)
+            }
+        }
         let document = try ASSEditDocument(lines.joined(separator: newline))
-        return try document.replacingTexts(document.cues.map { ASSEditText(source: $0.source, translation: $0.translation) }, forceRewrap: true)
+        return try document.styledEvents(style: self, forPlayback: forPlayback)
     }
 }

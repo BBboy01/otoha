@@ -43,7 +43,7 @@ function renderSubtitleMode(content, mode) {
   if (!translationStyle) throw new SubtitleDisplayError("字幕缺少译文样式。");
 
   const outputLines = lines.slice();
-  const singleStyle = cloneStyle(translationStyle.line, styleNameIndex, "OtohaSingle");
+  const singleStyle = singleLanguageStyle(translationStyle.line, sourceStyle?.line, styleFormat.fields);
   const existingSingleStyle = findStyle(lines, styles.start, styles.end, "OtohaSingle", styleNameIndex);
   if (existingSingleStyle) outputLines[existingSingleStyle.index] = singleStyle;
   else outputLines.splice(translationStyle.index + 1, 0, singleStyle);
@@ -104,10 +104,16 @@ function findStyle(lines, start, end, name, nameIndex) {
   return null;
 }
 
-function cloneStyle(line, nameIndex, name) {
+function singleLanguageStyle(line, source, format) {
   const colon = line.indexOf(":");
   const fields = line.slice(colon + 1).split(",");
-  fields[nameIndex] = fields[nameIndex].replace(fields[nameIndex].trim(), name);
+  const name = fieldIndex(format, "name");
+  const margin = fieldIndex(format, "marginv");
+  fields[name] = fields[name].replace(fields[name].trim(), "OtohaSingle");
+  if (source && margin >= 0 && fields[fieldIndex(format, "alignment")]?.trim() === "8") {
+    const sourceFields = source.slice(source.indexOf(":") + 1).split(",");
+    fields[margin] = sourceFields[margin] ?? fields[margin];
+  }
   return `${line.slice(0, colon + 1)}${fields.join(",")}`;
 }
 

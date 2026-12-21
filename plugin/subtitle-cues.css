@@ -143,41 +143,6 @@
   color: var(--otoha-color-text-secondary);
   font-size: var(--otoha-font-size-small);
 }
-.video-follow input {
-  appearance: none;
-  position: relative;
-  flex: none;
-  width: var(--otoha-switch-width);
-  height: var(--otoha-switch-height);
-  min-height: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: var(--otoha-switch-height);
-  background: var(--otoha-color-text-secondary);
-  transition: background var(--otoha-motion-cue-text-duration) ease;
-}
-.video-follow input::before {
-  content: "";
-  position: absolute;
-  top: var(--otoha-switch-inset);
-  left: var(--otoha-switch-inset);
-  width: calc(var(--otoha-switch-height) - 2 * var(--otoha-switch-inset));
-  height: calc(var(--otoha-switch-height) - 2 * var(--otoha-switch-inset));
-  border-radius: var(--otoha-radius-circle);
-  background: var(--otoha-color-field);
-  transition: transform var(--otoha-motion-cue-text-duration)
-    var(--otoha-motion-cue-ease);
-}
-.video-follow input:checked {
-  background: var(--otoha-color-accent);
-}
-.video-follow input:checked::before {
-  background: var(--otoha-color-on-accent);
-  transform: translateX(
-    calc(var(--otoha-switch-width) - var(--otoha-switch-height))
-  );
-}
 .video-follow-tip {
   position: absolute;
   right: 0;
@@ -203,9 +168,7 @@
 @media (prefers-reduced-motion: reduce) {
   .cue,
   .cue p,
-  .cue-edge,
-  .video-follow input,
-  .video-follow input::before {
+  .cue-edge {
     transition: none;
   }
 }

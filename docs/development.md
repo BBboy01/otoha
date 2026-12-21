@@ -142,13 +142,15 @@ focused tests：`node --test plugin/test/job-controller.test.js plugin/test/job-
 
 生成 ASS 必须通过临时文件和原子不覆盖发布路径；同一语言对重新生成时创建 ` (2)`、` (3)` 等编号版本，保留已有校对。文件名识别、列表、编辑、删除和导出都必须接受编号版本。校对保存仍通过版本校验和原子替换更新所选 ASS。SRT 是明示的导出副本，helper 只读当前视频库里的 ASS，并通过不覆盖写入处理重名。不要把 IINA 内存显示模式缓存写回字幕库。默认源文 38px、译文 34px，字号比例由 Preferences 的 50% 至 300% 设置控制，滑块与数值输入框同步，精度为 1%。源文约 31% 透明度，二者使用黑色描边和轻阴影。
 
-`ASSWriter` 使用固定逻辑高度 1080，逻辑宽度由视频宽高比计算，`PlayRes` 与 `LayoutRes` 一致；左右各留约 5% 边距。同一画面比例在不同像素分辨率下输出相同布局，缺少有效尺寸时回退到 1920×1080。保持 Translation 事件在前、Source 在后且同为 Layer 0，让 libass 碰撞避让将源文放在多行译文上方。
+`ASSWriter` 使用固定逻辑高度 1080，逻辑宽度由视频宽高比计算，`PlayRes` 与 `LayoutRes` 一致；左右各留约 5% 边距。同一画面比例在不同像素分辨率下输出相同布局，缺少有效尺寸时回退到 1920×1080。双语事件同为 Layer 0，底部布局先写 Translation，顶部布局先写 Source，让 libass 碰撞避让时原文始终位于译文上方。
 
-英文使用 `WrapStyle: 1` 交给 libass 按可用宽度换行。IINA 的 mpv 不为原生 ASS 启用 `ASS_FEATURE_WRAP_UNICODE`，因此 `SubtitleLineBreaker` 为非 ASCII 文本使用 CoreText 的 Unicode 换行机会与字形测量，并保留显式换行。测量前按每个实际回退字体的 OpenType OS/2 Windows ascent/descent 将 ASS 字号换算为 CoreText point size，避免中文回退字体被高估而提前换行；没有 OS/2 表时使用 CoreText 行高度量。不要恢复按固定字符数切行或强制均分行宽。
+英文默认使用 `WrapStyle: 1` 交给 libass 按可用宽度换行。限行播放副本使用 `WrapStyle: 2`，所有语言均由 CoreText 测量断行，避免播放器再次换行。IINA 的 mpv 不为原生 ASS 启用 `ASS_FEATURE_WRAP_UNICODE`，因此 `SubtitleLineBreaker` 为非 ASCII 文本使用 CoreText 的 Unicode 换行机会与字形测量，并保留显式换行。测量前按每个实际回退字体的 OpenType OS/2 Windows ascent/descent 将 ASS 字号换算为 CoreText point size，避免中文回退字体被高估而提前换行；没有 OS/2 表时使用 CoreText 行高度量。不要恢复按固定字符数切行或强制均分行宽。
 
 修改字号、样式或换行策略时，保留源文/译文的顺序和时间戳，同时更新 Swift 输出测试、JavaScript 显示模式夹具和相关文档，并用合成媒体完成一次 IINA 实际渲染检查。截图应展示长英文、中日文、混排、窄画面以及双语避让。
 
-字幕外观通过 `subtitle_style` JSON 偏好保存，兼容旧的 `subtitle_font` 和 `subtitle_scale`。`SubtitleStyle` 在 Swift 中统一处理新生成的 ASS 和已有字幕的临时显示版本；保留原有显式换行，在字体、字号变化后重新测量断行。原 ASS 不会自动改写。设置页的 CSS 固定文本预览仅供相对效果参考；实际输出以 libass 为准。设置页 bridge 不保证提供 `sync()`，关闭设置页会持久化；播放窗口重新成为主窗口时检查偏好并重载当前字幕。生成、校对或删除期间延后到下一次回到播放器。
+字幕外观通过 `subtitle_style` JSON 偏好保存，兼容旧的 `subtitle_font` 和 `subtitle_scale`。旧版 `background` 开关分别映射到 50% 或 0% 黑底。设置页的双语预览仅供参考，实际排版和可用字重以 libass 为准。设置页 bridge 不保证提供 `sync()`，关闭设置页会持久化。播放窗口重新成为主窗口时检查偏好并重载当前字幕。生成、校对或删除期间延后到下一次回到播放器。
+
+`SubtitleStyle` 在生成和播放时应用字体、字号、颜色、黑底、常规或粗体及位置，保留显式换行。仅播放副本使用中等字重标签和限行分屏，字幕库中的原文与译文仍按原时间配对，供校对和导出。原文与译文独立分页，每页至少占用一个 ASS 时间单位（0.01 秒）。片段过短时允许超出行数上限，保留全文。
 
 打包后的 `--style-subtitle-file` 命令只接受系统临时目录下带指定前缀的请求和输出路径；内容与样式从请求文件读取，输出临时 ASS 内容。`scripts/test-subtitle-style.cjs` 验证真实 helper 的样式、内容保留、无效颜色与路径拒绝，包含在 `make smoke-package-helper` 中。
 

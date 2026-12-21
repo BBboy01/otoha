@@ -13,12 +13,15 @@ struct SubtitleLineBreaker {
         self.fontName = fontName
     }
 
-    mutating func lines(_ value: String) -> [String] {
+    mutating func lines(_ value: String, wrapASCII: Bool = false, bold: Bool = false) -> [String] {
         // IINA enables libass Unicode wrapping for converted text, but not native ASS.
         // Plain ASCII can use renderer wrapping unless a single word exceeds the available width.
-        let font = CTFontCreateWithName(fontName as CFString, fontSize, nil)
+        var font = CTFontCreateWithName(fontName as CFString, fontSize, nil)
+        if bold {
+            font = CTFontCreateCopyWithSymbolicTraits(font, fontSize, nil, .traitBold, .traitBold) ?? font
+        }
         let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
-        if value.unicodeScalars.allSatisfy(\.isASCII) {
+        if !wrapASCII && value.unicodeScalars.allSatisfy(\.isASCII) {
             let measuringFont = normalizedFont(font)
             let hasOversizedWord = value.split(whereSeparator: \.isWhitespace).contains { word in
                 let wordText = NSAttributedString(string: String(word), attributes: [fontKey: measuringFont])
