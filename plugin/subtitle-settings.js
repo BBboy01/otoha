@@ -82,8 +82,48 @@ function createSubtitleSettings(preferences) {
       return available.find((file) => file.path === savedPath) || available[0] || null;
     },
 
+    preferredSubtitle(mediaPath, files) {
+      const { preferredPath } = record(read(), mediaPath);
+      return files.find(file => file.path === preferredPath) || this.selectedSubtitle(mediaPath, files);
+    },
+
+    versions(mediaPath, files) {
+      const { preferredPath, versions } = record(read(), mediaPath);
+      return files.map(file => {
+        const meta = versions?.[file.path];
+        return {
+          ...file,
+          ...(typeof meta?.alias === "string" && meta.alias ? { alias: meta.alias } : {}),
+          ...(meta?.edited ? { edited: true } : {}),
+          ...(meta?.imported ? { imported: true } : {}),
+          ...(file.path === preferredPath ? { preferred: true } : {}),
+        };
+      });
+    },
+
+    updateVersion(mediaPath, path, { alias, preferred, edited, imported }) {
+      if (!absolutePath(mediaPath) || !absolutePath(path) || !/\.ass$/i.test(path)) return;
+      const saved = record(read(), mediaPath);
+      const meta = { ...saved.versions?.[path] };
+      if (typeof alias === "string") meta.alias = alias.trim().slice(0, 40);
+      if (edited === true) meta.edited = true;
+      if (imported === true) meta.imported = true;
+      const changes = { versions: { ...saved.versions, [path]: meta } };
+      if (preferred === true) changes.preferredPath = path;
+      if (preferred === false && saved.preferredPath === path) changes.preferredPath = null;
+      update(mediaPath, changes);
+    },
+
     forgetSelection(mediaPath, subtitlePath) {
-      if (record(read(), mediaPath).subtitlePath === subtitlePath) update(mediaPath, { subtitlePath: null });
+      const saved = record(read(), mediaPath);
+      const changes = {};
+      if (saved.subtitlePath === subtitlePath) changes.subtitlePath = null;
+      if (saved.preferredPath === subtitlePath) changes.preferredPath = null;
+      if (saved.versions?.[subtitlePath]) {
+        changes.versions = { ...saved.versions };
+        delete changes.versions[subtitlePath];
+      }
+      if (Object.keys(changes).length) update(mediaPath, changes);
     },
 
     displayMode(mediaPath) {

@@ -86,14 +86,9 @@
   font-size: var(--otoha-font-size-label);
   transition: color var(--otoha-motion-cue-text-duration) ease;
 }
-.cue-source {
-  color: var(--otoha-color-text-secondary);
-}
-.cue.selected .cue-source {
-  color: var(--otoha-color-text);
-}
+.cue-source,
 .cue-translation {
-  color: var(--otoha-color-text-secondary);
+  color: var(--otoha-color-text);
 }
 .cue.selected .cue-translation {
   color: var(--otoha-color-accent-text);

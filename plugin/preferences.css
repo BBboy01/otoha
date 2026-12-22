@@ -23,7 +23,11 @@ label {
   margin-bottom: var(--otoha-space-label-gap);
   font-weight: var(--otoha-font-weight-medium);
 }
-input {
+#translation-glossary {
+  resize: vertical;
+}
+input,
+#translation-glossary {
   width: 100%;
   min-height: var(--otoha-control-height);
   padding: var(--otoha-space-label-gap) var(--otoha-space-2);
@@ -72,6 +76,7 @@ select {
   margin: 0;
   min-height: var(--otoha-control-size-compact);
 }
+#subtitle-preset,
 #subtitle-font,
 .range-row {
   width: min(100%, var(--otoha-preferences-control-width));

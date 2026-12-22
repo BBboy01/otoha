@@ -48,7 +48,7 @@ window.createProgressFeedback = (elements, mediaPath, onExpanded) => {
       acknowledgedJob = key;
       onExpanded(key);
     };
-    if (duration("--otoha-motion-duration-progress-drawer", 720) === 0)
+    if (document.hidden || duration("--otoha-motion-duration-progress-drawer", 720) === 0)
       return ready();
     const summary = elements.jobMessage.closest?.(".job-summary");
     summary?.getBoundingClientRect();
@@ -60,6 +60,18 @@ window.createProgressFeedback = (elements, mediaPath, onExpanded) => {
     else
       schedule(ready, duration("--otoha-motion-duration-progress-drawer", 720));
   }
+  function expand(key) {
+    if (activeJob !== key) return;
+    elements.progressDrawer.classList?.add("is-visible");
+    elements.jobStatus.setAttribute("data-drawer", "expanded");
+    visible = true;
+    acknowledgeExpansion(key);
+  }
+  // WebKit may suspend both animation frames and unfinished transitions.
+  document.addEventListener?.("visibilitychange", () => {
+    if (document.hidden && activeJob && !elements.progressDrawer.hidden)
+      expand(activeJob);
+  });
   function elapsed() {
     const show = job && Number.isFinite(job.startedAt) && job.status !== "idle";
     elements.jobElapsed.hidden = !show;
@@ -118,13 +130,8 @@ window.createProgressFeedback = (elements, mediaPath, onExpanded) => {
           elements.progressDrawer.hidden = false;
           elements.progress.hidden = false;
           elements.progressDrawer.getBoundingClientRect?.();
-          (window.requestAnimationFrame || ((callback) => callback()))(() => {
-            if (activeJob !== key) return;
-            elements.progressDrawer.classList?.add("is-visible");
-            elements.jobStatus.setAttribute("data-drawer", "expanded");
-            visible = true;
-            acknowledgeExpansion(key);
-          });
+          if (document.hidden || !window.requestAnimationFrame) expand(key);
+          else window.requestAnimationFrame(() => expand(key));
         },
         duration("--otoha-motion-duration-progress-delay", 180),
       );

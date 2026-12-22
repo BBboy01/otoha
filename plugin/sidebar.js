@@ -50,6 +50,7 @@ const generationControls = window.createGenerationControls?.({
   },
   onStrategyChanged: (strategy) => {
     transcriptionStrategy = strategy;
+    if (state) renderState(state);
   },
 });
 function post(name, payload) {
@@ -152,11 +153,14 @@ function renderState(nextState) {
           : window.sidebarWorkflow?.subtitleLabel(subtitle, LANGUAGES)) ||
         name ||
         "字幕文件";
-      return { label, value: path };
+      return { label: window.versionPanel?.label(subtitle, label, state) || label, value: path };
     }),
     selectedSubtitlePath,
   );
   const selectedSubtitle = view.subtitle;
+  window.subtitleBrowser?.render(state, selectedSubtitlePath);
+  window.versionPanel?.render(state, selectedSubtitle, busy || checkingSubtitles);
+  window.homeActions?.render(state, view, generationSource, generationMode, transcriptionStrategy);
   const sourceOnly = view.sourceOnly;
   const displayMode = sourceOnly ? "source" : state.displayMode || "bilingual";
   for (const radio of elements.displayModes) {
@@ -243,6 +247,13 @@ function updateGeneration(force = false) {
     busy ? "正在生成" : elements.start.textContent,
   );
   renderLanguagePreflight(view, force);
+  window.sidebarQueue?.update({
+    mediaPath: state.media?.path, active: state.queueActive,
+    audio: generationSource === "audio", disabled: elements.start.disabled,
+    trackId: selectedTrackId, sourceLanguage: selectedSourceLanguage,
+    targetLanguage: generationMode === "source" ? "" : selectedTargetLanguage,
+    generationMode, forceTranscription: transcriptionStrategy === "force",
+  });
   if (view.preflight.valid)
     window.sidebarWorkflow?.onPreflight(
       force ? null : view.preflight.check || null,

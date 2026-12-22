@@ -35,16 +35,28 @@ public struct TranscriptionCache: Sendable {
     }
 
     public func load(key: String) -> TranscriptionOutput? {
-        let url = directory.appendingPathComponent("\(key).json")
-        guard url.resolvingSymlinksInPath() == url.standardizedFileURL,
-              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= SRTImporter.maximumBytes,
-              let data = try? Data(contentsOf: url), let entry = try? JSONDecoder().decode(Entry.self, from: data),
+        guard let data = read(key: key), let entry = try? JSONDecoder().decode(Entry.self, from: data),
               entry.version == 1, entry.key == key, entry.offset.isFinite, !entry.cues.isEmpty,
               entry.cues.allSatisfy({ $0.start.isFinite && $0.end.isFinite && $0.end > $0.start && !$0.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
         return TranscriptionOutput(cues: entry.cues.map { .init(start: $0.start, end: $0.end, source: $0.source) }, sourceTimeOffset: entry.offset)
     }
 
+    func read(key: String) -> Data? {
+        guard key.count == 64, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        let url = directory.appendingPathComponent("\(key).json")
+        guard url.resolvingSymlinksInPath() == url.standardizedFileURL,
+              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= SRTImporter.maximumBytes,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return data
+    }
+
     public func save(_ output: TranscriptionOutput, key: String) throws {
+        let entry = Entry(version: 1, key: key, offset: output.sourceTimeOffset,
+            cues: output.cues.map { Cue(start: $0.start, end: $0.end, source: $0.source) })
+        try write(JSONEncoder().encode(entry), key: key)
+    }
+
+    func write(_ data: Data, key: String) throws {
         guard key.count == 64, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { throw ImportError.outsideLibrary }
         guard directory.resolvingSymlinksInPath().path == directory.standardizedFileURL.path,
               (try? FileManager.default.destinationOfSymbolicLink(atPath: directory.path)) == nil else {
@@ -52,9 +64,6 @@ public struct TranscriptionCache: Sendable {
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard directory.resolvingSymlinksInPath() == directory.standardizedFileURL else { throw ImportError.outsideLibrary }
-        let entry = Entry(version: 1, key: key, offset: output.sourceTimeOffset,
-            cues: output.cues.map { Cue(start: $0.start, end: $0.end, source: $0.source) })
-        let data = try JSONEncoder().encode(entry)
         guard data.count <= SRTImporter.maximumBytes else { throw ImportError.invalidEncoding }
         try data.write(to: directory.appendingPathComponent("\(key).json"), options: .atomic)
         try prune()

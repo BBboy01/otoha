@@ -1,6 +1,7 @@
 const SETTING_SCHEMA = Object.freeze({
   ffmpeg_path: { defaultValue: "", normalize: normalizeString },
   output_directory: { defaultValue: "", normalize: normalizeString },
+  translation_glossary: { defaultValue: "", normalize: normalizeString },
   auto_load: { defaultValue: false, normalize: normalizeBoolean },
   subtitle_scale: { defaultValue: 100, normalize: normalizeScale },
   subtitle_font: { defaultValue: "Arial", normalize: normalizeFont },

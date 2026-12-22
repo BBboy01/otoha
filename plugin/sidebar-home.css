@@ -27,10 +27,56 @@
   gap: var(--otoha-space-3);
 }
 .subtitle-actions {
+  position: relative;
   gap: var(--otoha-space-1);
 }
 .subtitle-workspace .section-heading {
   align-items: center;
+}
+#action-list:not([hidden]) {
+  position: absolute;
+  top: calc(100% + var(--otoha-space-1));
+  right: 0;
+  z-index: 20;
+  display: grid;
+  padding: var(--otoha-space-1);
+  width: max-content;
+  max-width: var(--otoha-preferences-control-width);
+  background: var(--otoha-color-surface);
+  border: var(--otoha-border-width) solid var(--otoha-color-border-control);
+  border-radius: var(--otoha-radius-control);
+}
+#action-list button,
+#toggle-generation {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: var(--otoha-space-2);
+}
+#action-list button:enabled:hover {
+  background: var(--otoha-color-surface-hover);
+}
+#action-list #delete-button {
+  color: var(--otoha-color-danger);
+}
+#toggle-generation {
+  width: 100%;
+  padding-inline: 0;
+}
+#toggle-generation::before {
+  content: "▸ ";
+}
+#toggle-generation[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+#generation-plan {
+  color: var(--otoha-color-text-secondary);
+  margin: 0;
+}
+#generation-options form[hidden] {
+  display: none;
 }
 .subtitle-actions .icon-button {
   width: var(--otoha-control-size-home);

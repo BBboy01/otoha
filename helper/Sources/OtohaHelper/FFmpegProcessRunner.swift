@@ -7,6 +7,7 @@ struct FFmpegProcessRunner {
         outputURL: URL,
         cancellationFileURL: URL,
         audioFormat: AudioFormatSpecification,
+        resumeTime: Double,
         emit: @escaping @Sendable (HelperEvent) -> Void
     ) async throws -> Double {
         try await FFmpegExtractor.extract(
@@ -14,6 +15,7 @@ struct FFmpegProcessRunner {
             outputURL: outputURL,
             cancellationFileURL: cancellationFileURL,
             audioFormat: audioFormat,
+            resumeTime: resumeTime,
             emit: emit
         )
     }

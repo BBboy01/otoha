@@ -71,18 +71,27 @@ enum SpeechTranscriptionService {
     static func transcribe(
         audioURL: URL,
         using prepared: PreparedSpeechTranscriber,
+        checkpoint: SpeechCheckpoint,
         cancellationFileURL: URL,
         emit: @Sendable (HelperEvent) -> Void
     ) async throws -> [TranscribedCue] {
+        try checkpoint.validateMedia()
         let transcriber = prepared.transcriber
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let audioFile = try AVAudioFile(forReading: audioURL)
-        emit(.phase(.transcribing, message: "正在使用本机转录语音"))
+        emit(.phase(.transcribing, message: checkpoint.prefix.isEmpty
+            ? "正在使用本机转录语音" : "继续转录，已恢复 \(checkpoint.prefix.count) 句"))
 
         let resultsTask = Task { () throws -> [TranscribedCue] in
-            var cues: [TranscribedCue] = []
+            var cues = checkpoint.prefix
+            var savedThrough = checkpoint.resumeTime
             for try await result in transcriber.results {
                 guard result.isFinal else { continue }
+                // Keep the newest result for replay so a resume always includes speech.
+                if let last = cues.last, last.end - savedThrough >= 60 {
+                    try? checkpoint.save(cues)
+                    savedThrough = last.end
+                }
                 let start = CMTimeGetSeconds(result.range.start)
                 let end = CMTimeGetSeconds(CMTimeRangeGetEnd(result.range))
                 let tokens = result.text.runs.map { run in
@@ -94,7 +103,8 @@ enum SpeechTranscriptionService {
                     )
                 }
                 cues.append(contentsOf: TimedTranscriptCueBuilder.build(tokens: tokens, fallbackStart: start, fallbackEnd: end).map {
-                    TranscribedCue(start: $0.start, end: $0.end, source: $0.text)
+                    TranscribedCue(start: checkpoint.resumeTime + $0.start,
+                                   end: checkpoint.resumeTime + $0.end, source: $0.text)
                 })
             }
             return cues
@@ -112,7 +122,7 @@ enum SpeechTranscriptionService {
                 Task { await analyzer.cancelAndFinishNow() }
             }
             let cues = try await resultsTask.value
-            guard !cues.isEmpty else { throw SpeechTranscriptionError.noSpeech }
+            guard cues.count > checkpoint.prefix.count else { throw SpeechTranscriptionError.noSpeech }
             return cues
         } catch {
             await analyzer.cancelAndFinishNow()

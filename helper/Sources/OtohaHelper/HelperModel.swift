@@ -84,7 +84,7 @@ final class HelperModel: ObservableObject {
                     guard let sessionHandle else { throw TranslationAccumulatorError.noResults }
                     try await self.translationProvider.prepare(using: sessionHandle)
                 },
-                transcribe: { [weak self] in
+                resumeTranscription: { [weak self] checkpoint in
                     guard let self else { throw CancellationError() }
                     let preparedTranscriber = try await self.runSpeechOperation {
                         try await self.speechClient.prepare(
@@ -104,7 +104,8 @@ final class HelperModel: ObservableObject {
                         configuration: configuration,
                         outputURL: audioURL,
                         cancellationFileURL: cancellationFileURL,
-                        audioFormat: preparedTranscriber.ffmpegFormat
+                        audioFormat: preparedTranscriber.ffmpegFormat,
+                        resumeTime: checkpoint.resumeTime
                     ) { event in
                         Task { @MainActor [self] in receive(event) }
                     }
@@ -112,6 +113,7 @@ final class HelperModel: ObservableObject {
                         try await self.speechClient.transcribe(
                             audioURL: audioURL,
                             using: preparedTranscriber,
+                            checkpoint: checkpoint,
                             cancellationFileURL: cancellationFileURL
                         ) { event in
                             Task { @MainActor [self] in receive(event) }
@@ -122,13 +124,15 @@ final class HelperModel: ObservableObject {
                 translate: { [weak self] cues in
                     guard let self else { throw CancellationError() }
                     guard let sessionHandle else { throw TranslationAccumulatorError.noResults }
-                    return try await self.translationProvider.translate(
+                    let translated = try await self.translationProvider.translate(
                         cues,
                         using: sessionHandle,
+                        configuration: configuration,
                         cancellationFileURL: cancellationFileURL
                     ) { event in
                         Task { @MainActor [self] in receive(event) }
                     }
+                    return translated.map(request.translationGlossary.apply)
                 }
             ))
             let subtitleURL = try await runner.run(

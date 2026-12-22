@@ -59,7 +59,7 @@
       <h2>字幕库</h2>
       <label for="output-directory">字幕库根目录</label>
       <input id="output-directory" type="text" data-pref-key="output_directory" autocomplete="off" spellcheck="false" placeholder="留空时使用 Otoha 字幕库" />
-      <p>留空时使用 ~/Library/Application Support/Otoha/Subtitles。每个视频单独存放，重新生成同一语言配置会覆盖对应字幕，其他版本保留。</p>
+      <p>留空时使用 ~/Library/Application Support/Otoha/Subtitles。每个视频单独存放，重新生成会保留已有版本。</p>
     </section>
     <section>
       <h2>播放</h2>
@@ -78,6 +78,16 @@
             <div class="style-preview-source" lang="en">The sun is rising over the mountains.</div>
             <div class="style-preview-translation">太阳正从群山间升起。</div>
           </div>
+        </div>
+        <div class="style-row">
+          <label for="subtitle-preset">样式预设</label>
+          <select id="subtitle-preset" disabled>
+            <option value="custom" disabled>自定义</option>
+            <option value="standard">标准</option>
+            <option value="cinema">观影</option>
+            <option value="study">语言学习</option>
+            <option value="contrast">高对比度</option>
+          </select>
         </div>
         <div class="style-row">
           <label for="subtitle-scale">字号</label>
@@ -149,6 +159,14 @@
       </datalist>
       <p id="subtitle-style-status" role="status">返回播放窗口后应用，原字幕文件不变。</p>
     </section>
+    <section>
+      <h2>译文术语表</h2>
+      <label for="translation-glossary">原译文 = 首选译文</label>
+      <textarea id="translation-glossary" rows="4" spellcheck="false" autocorrect="off" disabled
+        placeholder="轻流 = Qingflow&#10;音羽 = Otoha" aria-describedby="translation-glossary-status"></textarea>
+      <p id="translation-glossary-status" role="status"></p>
+    </section>
+    <script src="preferences-glossary.js"></script>
     <script src="subtitle-style.js"></script>
     <script src="preferences-style.js"></script>
   </body>

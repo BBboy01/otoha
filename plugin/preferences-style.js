@@ -8,6 +8,14 @@
   const dimSource = document.querySelector("#subtitle-dim-source");
   const preview = document.querySelector(".style-preview");
   const reset = document.querySelector("#subtitle-style-reset");
+  const preset = document.querySelector("#subtitle-preset");
+  const presets = {
+    standard: defaults,
+    cinema: {...defaults, scale: 0.95, weight: "medium", maxLines: 1},
+    study: {...defaults, scale: 1.1, backgroundOpacity: 45, dimSource: false, maxLines: 2},
+    contrast: {...defaults, scale: 1.25, backgroundOpacity: 85, weight: "bold", dimSource: false, maxLines: 2},
+  };
+  const presetFields = ["scale", "weight", "maxLines", "dimSource", "position", "backgroundOpacity"];
   const status = document.querySelector("#subtitle-style-status");
   const controls = document.querySelectorAll(".style-panel input");
   const radios = document.querySelectorAll(".style-segments input");
@@ -25,6 +33,9 @@
   }
   function render() {
     const style = current();
+    preset.value = Object.keys(presets).find(key =>
+      presetFields.every(field => presets[key][field] === style[field])
+    ) || "custom";
     preview.style.fontFamily = style.font;
     preview.style.fontWeight = {regular: "400", medium: "500", bold: "700"}[style.weight];
     preview.style.setProperty("--otoha-subtitle-preview-scale", style.scale);
@@ -79,11 +90,17 @@
     control.addEventListener("change", save);
   }
   reset.addEventListener("click", () => { fill(defaults); save(); });
+  preset.addEventListener("change", () => {
+    const style = presets[preset.value];
+    if (!style) return;
+    fill({...style, font: font.value, color: color.value});
+    save();
+  });
   const values = {};
   Promise.all(["subtitle_style", "subtitle_font", "subtitle_scale"].map(key => new Promise(resolve => {
     preferences.get(key, value => { values[key] = value; resolve(); });
   }))).then(() => {
     fill(readStyle({get: key => values[key]}));
-    for (const control of [...controls, reset]) control.disabled = false;
+    for (const control of [...controls, reset, preset]) control.disabled = false;
   });
 })();

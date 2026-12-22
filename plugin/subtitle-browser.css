@@ -1,0 +1,78 @@
+#subtitle-browser {
+  display: grid;
+  gap: var(--otoha-space-2);
+  min-width: 0;
+}
+.browser-line,
+.browser-line label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--otoha-space-2);
+  margin: 0;
+  font-size: var(--otoha-font-size-small);
+}
+.browser-line label {
+  gap: var(--otoha-space-1);
+}
+.browser-line input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+.browser-line h2 {
+  margin-right: auto;
+}
+.browser-list {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: var(--otoha-cue-viewport-max-height);
+}
+#subtitle-browser p:empty,
+.browser-list:empty {
+  display: none;
+}
+.browser-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-left: var(--otoha-space-0-5) solid transparent;
+  padding: var(--otoha-space-1);
+}
+.browser-row.playing {
+  background: var(--otoha-color-accent-subtle);
+  border-color: var(--otoha-color-accent);
+}
+.browser-row button {
+  border: none;
+  background: transparent;
+  padding: var(--otoha-space-1);
+}
+.browser-row > :first-child {
+  display: grid;
+  gap: var(--otoha-space-0-5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.browser-row small,
+.browser-row del,
+.browser-line > span {
+  color: var(--otoha-color-text-secondary);
+  font-size: var(--otoha-font-size-small);
+}
+.browser-row [aria-pressed="true"],
+.browser-translation {
+  color: var(--otoha-color-accent-text);
+}
+.browser-actions {
+  display: grid;
+  align-content: start;
+}
+.browser-actions button {
+  width: var(--otoha-control-height);
+  font-size: var(--otoha-font-size-symbol);
+}
+.browser-pages {
+  justify-content: center;
+}

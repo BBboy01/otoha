@@ -351,7 +351,9 @@ function createPlugin({
       if (id === "./language-preflight-client.js") return require("../language-preflight-client.js");
       if (id === "./subtitle-generation.js") return require("../subtitle-generation.js");
       if (id === "./generation-workflow.js") return require("../generation-workflow.js");
+      if (id === "./generation-queue.js") return require("../generation-queue.js");
       if (id === "./subtitle-playback.js") return require("../subtitle-playback.js");
+      if (id === "./browser-controller.js") return require("../browser-controller.js");
       if (id === "./subtitle-editor-controller.js") return require("../subtitle-editor-controller.js");
       if (id === "./subtitle-association-controller.js") return require("../subtitle-association-controller.js");
       if (id === "./runtime-store.js") return require("../runtime-store.js");

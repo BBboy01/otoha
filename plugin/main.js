@@ -1,4 +1,4 @@
-const { audioTracks, localMedia } = require("./controller.js");
+const { audioTracks, localMedia, defaultLanguage } = require("./controller.js");
 const { createIinaAdapter } = require("./iina-adapter.js");
 const { createJobController } = require("./job-controller.js");
 const { operationCapabilities } = require("./operation-policy.js");
@@ -36,20 +36,31 @@ function subtitleLoadState() { return runtimeStore.getState().subtitleLoad; }
 function presentedJob() { return projectJob(runtimeStore.getState(), Boolean(currentJob())); }
 function replaceJob(nextJob, timing) { runtimeStore.setState((state) => ({ ...state, job: jobController.withTiming(nextJob, timing), feedbackSource: "generation" })); }
 function operations(continuing = null) {
-  return operationCapabilities({ jobActive: Boolean(currentJob()), generationJob: jobState(), subtitleLoad: subtitleLoadState(), editorOpen: subtitleEditor.isOpen(), deletionOpen: subtitleDeletion.isOpen(), associationOpen: subtitleAssociation.isOpen(), importOpen: subtitleImport.isOpen(), subtitleLibraryLoading: subtitleLibraryState().loading }, continuing);
+  return operationCapabilities({ jobActive: Boolean(currentJob()) || generationQueue.active(), generationJob: jobState(), subtitleLoad: subtitleLoadState(), editorOpen: subtitleEditor.isOpen(), deletionOpen: subtitleDeletion.isOpen(), associationOpen: subtitleAssociation.isOpen(), importOpen: subtitleImport.isOpen(), subtitleLibraryLoading: subtitleLibraryState().loading }, continuing);
 }
+const cuePlayback = {
+  play: () => mpv.command("set", ["pause", "no"]),
+  seek: (time) => mpv.command("seek", [String(time), "absolute"]),
+  getPlayback: () => ({ position: Number(mpv.getNumber("time-pos")) || 0, duration: Number(mpv.getNumber("duration")) || 0, paused: mpv.getNative("pause") !== false }),
+};
+const browserController = require("./browser-controller.js").createBrowserController({
+  preferences, ...cuePlayback,
+  readSnapshot: (...args) => subtitleEditor.readSnapshot(...args),
+  getContext: () => ({ busy: subtitleEditor.isOpen() || subtitleDeletion.isOpen(), helperPath, mediaPath: mediaPathForURL(latestFileLoadedURL || core.status.url), outputDirectoryPath: readSetting(preferences, "output_directory"), files: subtitleLibraryState().files }),
+  send: (payload) => send("browser", payload),
+});
 const subtitleEditor = createSubtitleEditorController({
   file,
   utils,
-  getContext: () => ({ busy: !operations("edit").edit, helperPath, mediaPath: mediaPathForURL(latestFileLoadedURL || core.status.url), outputDirectoryPath: readSetting(preferences, "output_directory"), files: subtitleLibraryState().files }),
+  getContext: () => ({ busy: !operations("edit").edit, helperPath, mediaPath: mediaPathForURL(latestFileLoadedURL || core.status.url), outputDirectoryPath: readSetting(preferences, "output_directory"), files: subtitleLibraryState().files, translationGlossary: readSetting(preferences, "translation_glossary") }),
   send: (payload) => send("editor", payload),
   onChanged: sendState,
   onSaved: async (path, media) => {
+    subtitleSettings.updateVersion(media, path, { edited: true });
     await refreshSubtitleLibrary(media, true);
     await loadSubtitle(path, media, false, true);
   },
-  seek: (time) => mpv.command("seek", [String(time), "absolute"]),
-  getPlayback: () => ({ position: Number(mpv.getNumber("time-pos")) || 0, duration: Number(mpv.getNumber("duration")) || 0, paused: mpv.getNative("pause") !== false }),
+  ...cuePlayback,
 });
 const subtitleTrackManager = require("./subtitle-style-runtime.js").createStyledSubtitleTrackManager({ mpv, preferences, file, utils, event, mediaPathForURL, renderSubtitleMode, getContext: () => ({ helperPath, path: playback.currentPath(), loaded: subtitleLoadState().loaded, busy: !operations().style }), reload: (path) => loadSubtitle(path, null, false, true) });
 let uiLoaded = false;
@@ -78,11 +89,12 @@ const subtitleLibraryClient = require("./subtitle-library-client.js").createSubt
   onUpdated: (mediaURLOverride) => sendState(mediaURLOverride),
   onAutoLoad: (files, mediaPathOverride) => {
     const mediaPath = mediaPathOverride || mediaPathForURL(latestFileLoadedURL || core.status.url);
-    const selected = subtitleSettings.selectedSubtitle(mediaPath, files);
+    const selected = subtitleSettings.preferredSubtitle(mediaPath, files);
     if (!selected) return;
     if (currentJob()) return generationWorkflow.deferAutoLoad(selected.path, mediaPath);
     if (!operations().load) return;
-    loadSubtitle(selected.path, mediaPathOverride);
+    const explicit = subtitleSettings.selectedSubtitle(mediaPath, files);
+    loadSubtitle(selected.path, mediaPathOverride, selected.path !== explicit?.path);
   },
   onError: () => sendState(),
 });
@@ -134,11 +146,22 @@ const playback = createSubtitlePlayback({
   getContext: workflowContext, mediaPathForURL, operations, publishJob, sendState,
   now: () => Date.now(), schedule: setTimeout,
 });
+const generationSettings = () => ({ ...subtitleTrackManager.generationSettings(), ...iinaAdapter.videoDimensions(), outputDirectoryPath: readSetting(preferences, "output_directory"), translationGlossary: readSetting(preferences, "translation_glossary") });
+const generationQueue = require("./generation-queue.js").createGenerationQueue({
+  mpv, utils, preferences, getSettings: generationSettings,
+  getContext: () => ({ ...workflowContext(), allowed: operations().generate }),
+  send: payload => send("queue", payload),
+  onChanged: sendState,
+  onCompleted(mediaPath, languages, path) {
+    subtitleSettings.rememberGeneration(mediaPath, languages, path);
+    if (workflowContext().mediaPath === mediaPath) refreshSubtitleLibrary(mediaPath, true, true);
+  },
+});
 const generationWorkflow = createGenerationWorkflow({
   jobController, runtimeStore, languagePreflightClient, subtitleSettings, subtitleLibraryClient,
   preferences, utils, mpv, hostConsole, getContext: workflowContext, operations,
   jobState, replaceJob, publishJob, sendState, playback, now: () => Date.now(),
-  getRequestSettings: () => ({ ...subtitleTrackManager.generationSettings(), ...iinaAdapter.videoDimensions(), outputDirectoryPath: readSetting(preferences, "output_directory") }),
+  getRequestSettings: generationSettings,
 });
 const startJob = (...args) => generationWorkflow.start(...args);
 const cancelJob = () => generationWorkflow.cancel();
@@ -205,11 +228,21 @@ function loadSidebarPage(show = false) {
       sendState();
     });
     sidebar.onMessage("start", (payload) => startJob(payload));
+    generationQueue.register(sidebar);
     sidebar.onMessage("importSubtitle", (payload) => subtitleImport.import(payload));
     sidebar.onMessage("progressReady", (payload) => jobController.releaseStart(payload?.jobId));
     sidebar.onMessage("checkLanguages", (payload) => operations().preflight && languagePreflightClient.check({ ...payload, mediaPath: mediaPathForURL(latestFileLoadedURL || core.status.url) }, payload?.force === true));
     subtitleDeletion.register(sidebar);
     subtitleEditor.register(sidebar);
+    sidebar.onMessage("updateVersion", ({ path, mediaPath, alias, preferred } = {}) => {
+      const library = subtitleLibraryState();
+      if (!operations().configure || mediaPath !== library.mediaPath ||
+          mediaPath !== mediaPathForURL(latestFileLoadedURL || core.status.url) ||
+          !library.files.some(file => file.path === path)) return;
+      subtitleSettings.updateVersion(mediaPath, path, { alias, preferred });
+      sendState();
+    });
+    browserController.register(sidebar);
     subtitleAssociation.register(sidebar);
     sidebar.onMessage("loadExisting", (filePath) => {
       if (operations().load && subtitleLibraryState().files.some((subtitle) => subtitle.path === filePath)) return loadSubtitle(filePath, null, true);
@@ -321,17 +354,19 @@ function sendState(mediaURLOverride = null) {
     mediaError,
     tracks,
     selectedTrackId: selectedTrack ? selectedTrack.id : null,
+    suggestedLanguages: tracks.map(track => defaultLanguage(track.lang)),
     sourceLanguage: languages.sourceLanguage,
     targetLanguage: languages.targetLanguage,
     selectedSubtitlePath: selectedSubtitle ? selectedSubtitle.path : "",
+    loadedSubtitlePath: playback.loadedPath(),
     displayMode,
     autoLoad: settingsController.autoLoadEnabled(),
     outputDirectory,
     effectiveOutputDirectory: outputDirectory || subtitleLibrary.rootDirectoryPath,
-    availableSubtitles,
+    availableSubtitles: subtitleSettings.versions(media?.path, availableSubtitles),
     subtitleLibraryLoading: Boolean(media && subtitleLibrary.mediaPath === media.path && subtitleLibrary.loading),
     ffmpegPath: preferences.get("ffmpeg_path") || "",
-    job: presentedJob(), jobActive: Boolean(currentJob()),
+    job: presentedJob(), jobActive: Boolean(currentJob()) || generationQueue.active(), queueActive: generationQueue.active(),
     generationJob: jobState(), subtitleLoad: subtitleLoadState(), subtitleLibraryError: subtitleLibrary.error || null,
     languagePreflight: languagePreflightClient.getState(),
     editorOpen: subtitleEditor.isOpen(),

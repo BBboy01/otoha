@@ -134,7 +134,67 @@
       return modified;
     };
   }
-  const api = { search, replace, merge, split, createLoop, createDirtyCheck };
+  function shift(cues, milliseconds) {
+    if (!Number.isSafeInteger(milliseconds))
+      throw Error("偏移量必须为整数毫秒。");
+    return cues.map((cue) => {
+      const start = (Math.round(cue.start * 1000) + milliseconds) / 1000;
+      const end = (Math.round(cue.end * 1000) + milliseconds) / 1000;
+      if (!(start >= 0 && end > start))
+        throw Error("偏移后字幕时间无效，请减小偏移量。");
+      return { ...cue, start, end };
+    });
+  }
+  function cursor(text, offset) {
+    if (
+      !(offset > 0 && offset < text.length) ||
+      /[\uDC00-\uDFFF]/.test(text[offset])
+    )
+      throw Error("请在每种文本的句中放置光标。");
+    return Array.from(text.slice(0, offset)).length;
+  }
+  function inspect(cues, mode) {
+    const overlapping = new Set();
+    let latest;
+    const ordered = cues.every((cue, i) => !i || cues[i - 1].start <= cue.start)
+      ? cues
+      : cues.slice().sort((a, b) => a.start - b.start);
+    for (const cue of ordered) {
+      if (latest && latest.end > cue.start) {
+        overlapping.add(cue);
+        overlapping.add(latest);
+      }
+      if (!latest || latest.end < cue.end) latest = cue;
+    }
+    return cues.map((cue) => inspectCue(cue, mode, overlapping.has(cue)));
+  }
+  function inspectCue(cue, mode, overlap) {
+    const warnings = [];
+    if (!cue.source.trim()) warnings.push("缺少原文");
+    if (mode !== "source" && !cue.translation?.trim())
+      warnings.push("缺少译文");
+    if (overlap) warnings.push("时间重叠");
+    const length = Math.max(
+      ...[cue.source, mode === "source" ? "" : cue.translation || ""].map(
+        (text) => Array.from(text.trim()).length,
+      ),
+    );
+    if (length > 84) warnings.push("句子过长");
+    if (length > 20 * (cue.end - cue.start)) warnings.push("阅读过快");
+    return warnings;
+  }
+  const api = {
+    search,
+    replace,
+    merge,
+    split,
+    createLoop,
+    createDirtyCheck,
+    shift,
+    cursor,
+    inspect,
+    inspectCue,
+  };
   if (typeof module !== "undefined") module.exports = api;
   else root.subtitleEditTools = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -123,7 +123,7 @@ test("sidebar leaves global path settings to plugin preferences", () => {
 });
 
 test("sidebar groups generation below shared language and display controls", () => {
-  assert.match(sidebarMarkup, /<h3 id="generation-heading">生成<\/h3>/);
+  assert.match(sidebarMarkup, /id="toggle-generation" aria-controls="job-form" aria-expanded="true">生成字幕/);
   assert.match(
     sidebarMarkup,
     /<div class="track-row">[\s\S]*<label for="audio-track">音轨<\/label>[\s\S]*<select id="audio-track"/,

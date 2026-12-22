@@ -22,6 +22,7 @@ test("deletion dialog announces the target, blocks Escape while deleting, and re
     [
       "#delete-dialog",
       "#delete-button",
+      "#more-actions",
       "#delete-cancel",
       "#delete-confirm",
       "#delete-description",
@@ -80,6 +81,7 @@ test("deletion dialog announces the target, blocks Escape while deleting, and re
   handlers.get("deletion")({
     status: "confirm",
     requestId: "delete-1",
+    path: "/library/episode [en to ja] (5).ass",
     title: "Episode 3",
     mediaPath: "/video.mkv",
     sourceLanguage: "en",
@@ -88,8 +90,9 @@ test("deletion dialog announces the target, blocks Escape while deleting, and re
   assert.equal(dialog.open, true);
   assert.match(
     elements.get("#delete-description").textContent,
-    /Episode 3.*en → ja/,
+    /Episode 3.*en → ja.*episode \[en to ja\] \(5\)\.ass/,
   );
+  assert.doesNotMatch(elements.get("#delete-description").textContent, /\/library\//);
   assert.equal(elements.get("#delete-cancel").focused, true);
   handlers.get("deletion")({
     status: "deleting",
@@ -111,5 +114,5 @@ test("deletion dialog announces the target, blocks Escape while deleting, and re
   handlers.get("deletion")({ status: "closed" });
   await Promise.resolve();
   assert.equal(dialog.open, false);
-  assert.equal(button.focused, true);
+  assert.equal(elements.get("#more-actions").focused, true);
 });

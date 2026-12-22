@@ -51,7 +51,7 @@ test("switching video during expansion invalidates the waiting generation", asyn
   assert.equal(generations().length, 0);
 });
 
-function feedback({ reduced = false } = {}) {
+function feedback({ reduced = false, hidden = false } = {}) {
   const timers = [];
   const receipts = [];
   let finish;
@@ -83,9 +83,16 @@ function feedback({ reduced = false } = {}) {
     ].map((key) => [key, element()]),
   );
   elements.jobMessage.closest = () => summary;
+  let visibilityChanged;
+  const document = {
+    hidden,
+    addEventListener(name, listener) {
+      if (name === "visibilitychange") visibilityChanged = listener;
+    },
+  };
   const window = {
     matchMedia: () => ({ matches: reduced }),
-    requestAnimationFrame: (callback) => callback(),
+    requestAnimationFrame: (callback) => !hidden && callback(),
     setTimeout: (callback, delay) => {
       timers.push({ callback, delay });
       return timers.length;
@@ -94,7 +101,7 @@ function feedback({ reduced = false } = {}) {
   };
   vm.runInNewContext(
     fs.readFileSync(require.resolve("../sidebar-progress.js"), "utf8"),
-    { window, document: {} },
+    { window, document },
   );
   const controller = window.createProgressFeedback(
     elements,
@@ -104,12 +111,34 @@ function feedback({ reduced = false } = {}) {
   return {
     controller,
     receipts,
+    hide() {
+      document.hidden = true;
+      visibilityChanged?.();
+    },
     finish,
     timers,
     reveal: () =>
       timers.find(({ delay }) => delay === (reduced ? 0 : 180)).callback(),
   };
 }
+
+test("a hidden IINA sidebar can acknowledge without a WebKit animation frame", () => {
+  const f = feedback({ hidden: true });
+  f.controller.render({ jobId: "background", status: "running" });
+  f.reveal();
+  assert.deepEqual(f.receipts, ["background"]);
+});
+
+test("backgrounding mid-animation acknowledges once even after the animation resumes", async () => {
+  const f = feedback();
+  f.controller.render({ jobId: "pending", status: "running" });
+  f.reveal();
+  f.hide();
+  assert.deepEqual(f.receipts, ["pending"]);
+  f.finish();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.receipts, ["pending"]);
+});
 
 test("drawer acknowledgement waits for the actual text animation, including slow frames", async () => {
   const f = feedback();
