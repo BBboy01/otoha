@@ -41,6 +41,9 @@ button.danger:hover:not(:disabled) {
   background: var(--otoha-color-danger-hover);
 }
 
+#delete-description {
+  overflow-wrap: anywhere;
+}
 #delete-error {
   color: var(--otoha-color-error);
   overflow-wrap: anywhere;

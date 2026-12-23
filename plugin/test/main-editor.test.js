@@ -57,7 +57,9 @@ for (const mode of ["source", "translation", "bilingual"]) {
       1,
     );
     assert.equal(plugin.loadedTracks.length, beforeLoads);
-    assert.equal(plugin.preferenceValues.video_settings, preferences);
+    const expected = JSON.parse(preferences);
+    expected[media].versions = { [path]: { edited: true } };
+    assert.deepEqual(JSON.parse(plugin.preferenceValues.video_settings), expected);
     assert.equal(
       plugin.messages.findLast((item) => item.name === "state").payload
         .displayMode,

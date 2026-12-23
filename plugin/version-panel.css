@@ -1,0 +1,20 @@
+#version-panel {
+  width: min(var(--otoha-dialog-width-small), 90vw);
+  padding: var(--otoha-dialog-padding);
+  border: var(--otoha-border-width) solid var(--otoha-color-border-dialog);
+  border-radius: var(--otoha-radius-dialog);
+  color: inherit;
+  background: Canvas;
+}
+#version-panel::backdrop { background: var(--otoha-color-backdrop); }
+#version-panel form { display: grid; gap: var(--otoha-space-3); }
+#version-panel p { margin: 0; overflow-wrap: anywhere; opacity: .75; }
+#version-panel input[type=text] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: var(--otoha-space-1-5);
+  padding: var(--otoha-space-1-5);
+}
+#version-panel footer { display: flex; gap: var(--otoha-space-2); }
+#version-panel footer button { flex: 1; }

@@ -51,6 +51,15 @@ sidebar.css
 subtitle-export.css
 sidebar-deletion.css
 sidebar.js
+version-panel.css
+version-panel.js
+home-actions.js
+browser-controller.js
+subtitle-browser.js
+subtitle-browser.css
+generation-queue.js
+sidebar-queue.js
+preferences-glossary.js
 sidebar-deletion.js
 sidebar-workflow.js
 sidebar-workflow.css

@@ -2,6 +2,193 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { fixture } = require("./subtitle-editor-fixture");
 
+test("filtered cue navigation and playback keep document indices", () => {
+  const f = fixture();
+  f.edit.review(true);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  assert.equal(f.cueList.index, 0);
+  assert.equal(f.edit.getIndex(), 1);
+  assert.equal(f.posts.at(-1).payload.index, 1);
+  f.input("translation", " ");
+  f.edit.filter("issues");
+  assert.equal(f.cueList.total, 1);
+  f.edit.filter("all");
+  assert.equal(f.cueList.videoIndex, 1);
+  f.edit.filter("modified");
+  f.input("translation", "修订");
+  f.click("save");
+  assert.equal(f.posts.at(-1).payload.texts[1].translation, "修订");
+});
+
+test("autosaving restores caret and scroll after writing", () => {
+  const f = fixture();
+  f.edit.autoSave(true);
+  f.input("translation", "已改");
+  const field = f.node("translation");
+  field.focus();
+  field.selectionStart = 1;
+  field.selectionEnd = 2;
+  field.setSelectionRange = (start, end) => {
+    field.range = [start, end];
+  };
+  f.node("fields").scrollTop = 61;
+  f.flushDraft();
+  f.document.activeElement = null;
+  f.emit("saved", { snapshot: { ...f.snapshot, cues: f.edit.getCues() } });
+  assert.equal(f.document.activeElement, field);
+  assert.deepEqual(field.range, [1, 2]);
+  assert.equal(f.node("fields").scrollTop, 61);
+});
+
+test("single cue translation preserves neighboring text, supports undo and ignores stale replies", () => {
+  const f = fixture();
+  f.edit.translate();
+  const first = f.posts.at(-1);
+  assert.equal(first.name, "translateSubtitleCue");
+  assert.equal(first.payload.source, f.snapshot.cues[0].source);
+  f.input("translation", "手动");
+  f.emit("translated", {
+    requestId: first.payload.requestId,
+    translation: "过期",
+  });
+  assert.equal(f.node("translation").value, "手动");
+  f.edit.translate();
+  f.emit("translated", {
+    requestId: f.posts.at(-1).payload.requestId,
+    translation: "新译文",
+  });
+  assert.equal(f.node("translation").value, "新译文");
+  assert.equal(f.edit.getCues()[1].translation, "自编二");
+  f.edit.undo();
+  assert.equal(f.node("translation").value, "手动");
+});
+
+test("editor shortcuts respect composition and replay requests playback", () => {
+  const f = fixture();
+  const key = (key, isComposing = false) =>
+    f.nodes.get("subtitle-editor").listeners.get("keydown")({
+      key,
+      isComposing,
+      metaKey: true,
+      preventDefault() {},
+    });
+  key("Enter", true);
+  assert.equal(f.edit.getIndex(), 0);
+  key("Enter");
+  assert.equal(f.edit.getIndex(), 1);
+  key("r");
+  assert.equal(f.posts.at(-1).payload.play, true);
+});
+
+test("autosave is opt-in, waits for composition and cancels on media change", () => {
+  const f = fixture();
+  f.edit.autoSave(true);
+  f.node("source").listeners.get("compositionstart")();
+  f.input("source", "编");
+  f.flushDraft();
+  assert.equal(f.posts.length, 0);
+  f.node("source").listeners.get("compositionend")();
+  f.flushDraft();
+  assert.equal(f.posts.at(-1).name, "saveSubtitleEdits");
+  const g = fixture();
+  g.edit.autoSave(true);
+  g.input("source", "不写回");
+  g.onState("/other.mp4");
+  g.flushDraft();
+  assert.equal(
+    g.posts.some((post) => post.name === "saveSubtitleEdits"),
+    false,
+  );
+});
+
+test("translation retry and corrected input resume autosave without stale errors", () => {
+  for (const recovery of ["retry", "manual", "validation"]) {
+    const f = fixture();
+    f.edit.autoSave(true);
+    if (recovery === "validation") {
+      f.input("translation", " ");
+      f.click("save");
+    } else {
+      f.edit.translate();
+      f.emit("translationError", {
+        requestId: f.posts.at(-1).payload.requestId,
+        message: "翻译失败",
+      });
+    }
+    assert.equal(f.node("error").hidden, false);
+    if (recovery === "retry") {
+      f.edit.translate();
+      f.emit("translated", {
+        requestId: f.posts.at(-1).payload.requestId,
+        translation: "已修正",
+      });
+    } else f.input("translation", "已修正");
+    f.flushDraft();
+    const writes = f.posts.filter((post) => post.name === "saveSubtitleEdits");
+    assert.equal(writes.length, 1, recovery);
+    assert.equal(writes[0].payload.texts[0].translation, "已修正");
+    assert.equal(f.node("error").hidden, true);
+  }
+});
+
+test("recovery never autosaves after a media switch, write conflict or undo to baseline", () => {
+  for (const stop of ["media", "conflict", "undo"]) {
+    const f = fixture();
+    f.edit.autoSave(true);
+    f.edit.translate();
+    f.emit("translationError", { requestId: f.posts.at(-1).payload.requestId });
+    f.input("source", "修订");
+    if (stop === "media") {
+      f.onState("/another.mp4");
+      f.onState("/synthetic.mp4");
+    } else if (stop === "conflict") {
+      f.click("save");
+      f.emit("error", { message: "文件已改变", errorCode: "subtitle.editConflict" });
+      f.posts.length = 0;
+      f.input("source", "继续修订");
+      assert.equal(f.node("error").textContent, "文件已改变");
+    } else f.edit.undo();
+    f.flushDraft();
+    assert.equal(f.posts.some((post) => post.name === "saveSubtitleEdits"), false, stop);
+  }
+});
+
+test("a quick round trip to another video cancels the old autosave", () => {
+  const f = fixture();
+  f.edit.autoSave(true);
+  f.input("source", "修订");
+  f.onState("/another.mp4");
+  f.onState("/synthetic.mp4");
+  f.flushDraft();
+  assert.equal(f.posts.some((post) => post.name === "saveSubtitleEdits"), false);
+  assert.equal(f.node("save").disabled, false);
+});
+
+test("an unchanged translation reply resumes the pending autosave", () => {
+  const f = fixture();
+  f.edit.autoSave(true);
+  f.input("source", "修订");
+  f.edit.translate();
+  const requestId = f.posts.at(-1).payload.requestId;
+  f.flushDraft();
+  f.emit("translated", { requestId, translation: f.snapshot.cues[0].translation });
+  f.flushDraft();
+  assert.equal(f.posts.at(-1).name, "saveSubtitleEdits");
+});
+
+test("keeping edits resumes an autosave deferred by the discard dialog", () => {
+  const f = fixture();
+  f.edit.autoSave(true);
+  f.input("source", "修订");
+  f.click("close");
+  f.flushDraft();
+  assert.equal(f.posts.some((post) => post.name === "saveSubtitleEdits"), false);
+  f.click("keep");
+  f.flushDraft();
+  assert.equal(f.posts.at(-1).name, "saveSubtitleEdits");
+});
+
 test("drafts survive cue navigation, Escape confirmation and keeping edits", () => {
   const f = fixture();
   f.input("source", "Edited\nEnglish 日本語");
@@ -154,7 +341,13 @@ test("editor keeps its controls visible and disabled while cue content loads", (
   assert.equal(f.node("source").value, "");
   assert.equal(f.node("translation").value, "");
   for (const name of [
-    "source", "translation", "follow", "previous", "next", "save", "save-next",
+    "source",
+    "translation",
+    "follow",
+    "previous",
+    "next",
+    "save",
+    "save-next",
   ])
     assert.equal(f.node(name).disabled, true, name);
 
@@ -302,6 +495,17 @@ test("save and next advances only after successful persistence and marks modifie
   assert.equal(f.cueList.updates.at(-1).modified, false);
 });
 
+test("save and next moves the playback loop to the new cue after persistence", () => {
+  const f = fixture();
+  f.edit.loop(true);
+  f.input("source", "修订");
+  f.click("save-next");
+  f.emit("saved", { snapshot: { ...f.snapshot, cues: f.edit.getCues() } });
+  const loop = f.posts.filter((post) => post.name === "loopSubtitleCue").at(-1);
+  assert.equal(f.edit.getIndex(), 1);
+  assert.equal(loop.payload.cue.start, f.snapshot.cues[1].start);
+});
+
 test("video follows selection by default; disabling follow requires double-click seeking", () => {
   const f = fixture();
   f.posts.length = 0;
@@ -334,6 +538,25 @@ test("the initial subtitle follows video even when loading arrives before ready"
     f.posts.filter((post) => post.name === "seekSubtitleCue").length,
     1,
   );
+});
+
+test("splitting a cue leaves unrelated review marks attached to their cues and undo restores progress", () => {
+  const f = fixture();
+  const first = { ...f.snapshot.cues[0], id: "one" };
+  const second = { ...f.snapshot.cues[1], id: "two" };
+  f.edit.change([first, second]);
+  f.edit.review(true);
+  f.edit.select(1);
+  f.edit.review(true);
+  f.edit.select(0);
+  f.edit.change([{ ...first, id: "left" }, { ...first, id: "right" }, { ...second }]);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 2);
+  f.edit.undo();
+  f.edit.review(false);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  assert.equal(f.edit.getIndex(), 0);
 });
 
 test("closing preserves structural drafts and undo restores the previous structure", () => {

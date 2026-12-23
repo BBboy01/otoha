@@ -1,15 +1,12 @@
 import Foundation
 
 public struct TranslationAccumulator: Sendable {
-    private var translations: [String?]
+    public private(set) var translations: [String?]
+    public private(set) var completedCount = 0
 
     public init(count: Int) throws {
         guard count > 0 else { throw TranslationAccumulatorError.noResults }
         translations = Array(repeating: nil, count: count)
-    }
-
-    public var completedCount: Int {
-        translations.compactMap { $0 }.count
     }
 
     public var progress: Double {
@@ -27,6 +24,7 @@ public struct TranslationAccumulator: Sendable {
               batchRange.contains(index) else {
             throw TranslationAccumulatorError.invalidResponse
         }
+        if translations[index] == nil { completedCount += 1 }
         translations[index] = targetText
     }
 

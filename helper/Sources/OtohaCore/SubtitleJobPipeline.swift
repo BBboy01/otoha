@@ -1,6 +1,6 @@
 import Foundation
 
-public struct TranscribedCue: Sendable, Equatable {
+public struct TranscribedCue: Sendable, Hashable, Codable {
     public let start: Double
     public let end: Double
     public let source: String

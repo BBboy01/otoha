@@ -24,11 +24,49 @@
 #generation-advanced {
   margin-top: var(--otoha-space-2);
 }
+#generation-queue summary,
 #generation-advanced summary {
   color: var(--otoha-color-text-secondary);
   cursor: pointer;
   font-size: var(--otoha-font-size-label);
   font-weight: var(--otoha-font-weight-medium);
+}
+#generation-queue {
+  margin-block: var(--otoha-space-2);
+}
+#queue-feedback,
+#queue-files small {
+  color: var(--otoha-color-text-secondary);
+  font-size: var(--otoha-font-size-label);
+  overflow-wrap: anywhere;
+}
+#queue-files {
+  max-height: 30vh;
+  overflow: auto;
+}
+#queue-files label,
+.queue-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--otoha-space-2);
+  margin-block: var(--otoha-space-2);
+}
+#queue-files input {
+  width: auto;
+  margin: 0;
+}
+#queue-files span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#queue-files small {
+  max-width: 60%;
+}
+.queue-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 #generation-advanced[open] summary {
   margin-bottom: var(--otoha-space-2);
@@ -40,16 +78,10 @@
 }
 #import-subtitle {
   flex: none;
-  width: var(--otoha-control-size-small);
-  height: var(--otoha-control-size-small);
+  width: auto;
   min-height: var(--otoha-control-size-small);
-  padding: 0;
-  font-size: 0;
-}
-#import-subtitle .icon {
-  flex: none;
-  width: var(--otoha-icon-size-status);
-  height: var(--otoha-icon-size-status);
+  padding-inline: var(--otoha-space-2);
+  font-size: var(--otoha-font-size-label);
 }
 .job-summary-drawer {
   display: grid;

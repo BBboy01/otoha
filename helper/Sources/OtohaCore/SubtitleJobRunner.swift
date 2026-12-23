@@ -3,7 +3,7 @@ import Foundation
 public struct SubtitleJobRunnerDependencies: Sendable {
     public let preflight: @Sendable () async throws -> Void
     public let prepareTranslation: @Sendable () async throws -> Void
-    public let transcribe: @Sendable () async throws -> TranscriptionOutput
+    public let transcribe: @Sendable (SpeechCheckpoint) async throws -> TranscriptionOutput
     public let translate: @Sendable ([TranscribedCue]) async throws -> [String]
 
     public init(
@@ -12,9 +12,19 @@ public struct SubtitleJobRunnerDependencies: Sendable {
         transcribe: @escaping @Sendable () async throws -> TranscriptionOutput,
         translate: @escaping @Sendable ([TranscribedCue]) async throws -> [String]
     ) {
+        self.init(preflight: preflight, prepareTranslation: prepareTranslation,
+                  resumeTranscription: { _ in try await transcribe() }, translate: translate)
+    }
+
+    public init(
+        preflight: @escaping @Sendable () async throws -> Void = {},
+        prepareTranslation: @escaping @Sendable () async throws -> Void,
+        resumeTranscription: @escaping @Sendable (SpeechCheckpoint) async throws -> TranscriptionOutput,
+        translate: @escaping @Sendable ([TranscribedCue]) async throws -> [String]
+    ) {
         self.preflight = preflight
         self.prepareTranslation = prepareTranslation
-        self.transcribe = transcribe
+        self.transcribe = resumeTranscription
         self.translate = translate
     }
 }
@@ -53,21 +63,19 @@ public struct SubtitleJobRunner: Sendable {
         } else {
             let cache = TranscriptionCache(directory: configuration.outputDirectory.deletingLastPathComponent()
                 .appendingPathComponent(".TranscriptionCache", isDirectory: true))
-            let originalMedia = try configuration.mediaURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey])
+            let originalMedia = try TranscriptionMediaSnapshot(configuration.mediaURL)
             let key = try cache.key(mediaURL: configuration.mediaURL, audioStreamIndex: configuration.audioStreamIndex,
                                     sourceLanguage: configuration.sourceLanguage, checkCancellation: { try cancellation.check() })
+            try originalMedia.validate()
             if !configuration.forceTranscription, let cached = cache.load(key: key) {
                 emit(.phase(.transcribing, message: "正在复用已完成的转录"))
                 transcription = cached
             } else {
-                transcription = try await dependencies.transcribe()
+                let checkpoint = SpeechCheckpoint(cache: cache, mediaKey: key, media: originalMedia,
+                                                  force: configuration.forceTranscription)
+                transcription = try await dependencies.transcribe(checkpoint)
                 try cancellation.check()
-                let currentMedia = try configuration.mediaURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey])
-                guard currentMedia.fileSize == originalMedia.fileSize,
-                      currentMedia.contentModificationDate == originalMedia.contentModificationDate,
-                      String(describing: currentMedia.fileResourceIdentifier) == String(describing: originalMedia.fileResourceIdentifier) else {
-                    throw JobConfigurationError.mediaNotReadable
-                }
+                try originalMedia.validate()
                 do {
                     try cache.save(transcription, key: key)
                 } catch let error as NSError where error.domain == NSCocoaErrorDomain || error.domain == NSPOSIXErrorDomain {

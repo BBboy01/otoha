@@ -95,6 +95,8 @@ function createGenerationWorkflow({
         runningJob.languages,
         helperEvent.path,
       );
+      if (runningJob.importedSRT)
+        subtitleSettings.updateVersion(runningJob.mediaPath, helperEvent.path, { imported: true });
       if (
         runtimeStore.getState().subtitleLibrary.mediaPath ===
         runningJob.mediaPath
@@ -166,6 +168,7 @@ function createGenerationWorkflow({
         deferStart: payload.waitForProgress === true,
       });
       if (!claimedJob) return;
+      claimedJob.importedSRT = /\.srt$/i.test(payload.inputSubtitlePath || "");
       replaceJob({
         ...idleJob(),
         jobId,

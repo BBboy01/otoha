@@ -4,6 +4,7 @@ import OtohaCore
 struct HelperRequest: Decodable {
     private enum CodingKeys: String, CodingKey {
         case protocolVersion
+        case translationGlossary
         case jobId
         case backend
         case mediaPath
@@ -22,6 +23,7 @@ struct HelperRequest: Decodable {
     }
 
     let protocolVersion: Int
+    let translationGlossary: TranslationGlossary
     let jobId: String
     let backend: TranscriptionBackend
     let mediaPath: String
@@ -59,6 +61,7 @@ struct HelperRequest: Decodable {
             )
         }
         self.protocolVersion = protocolVersion
+        translationGlossary = try TranslationGlossary(values.decodeIfPresent(String.self, forKey: .translationGlossary) ?? "")
         self.jobId = jobId
         generationMode = try values.decodeIfPresent(GenerationMode.self, forKey: .generationMode) ?? .bilingual
         forceTranscription = try values.decodeIfPresent(Bool.self, forKey: .forceTranscription) ?? false
@@ -136,6 +139,17 @@ struct SubtitleListingResponse: Encodable {
     struct Entry: Encodable {
         let path: String
         let mode: String?
+        let cueCount: Int?
+        let modifiedAt: Double?
+
+        init(_ url: URL) {
+            path = url.path
+            let document = try? ASSEditDocument(String(contentsOf: url, encoding: .utf8))
+            mode = document?.mode
+            cueCount = document?.cues.count
+            modifiedAt = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate?.timeIntervalSince1970
+        }
     }
 
     let rootDirectoryPath: String

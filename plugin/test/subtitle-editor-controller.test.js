@@ -51,7 +51,9 @@ function fixture() {
         const response = JSON.stringify({
           protocolVersion: 1,
           requestId: request.requestId,
-          ...(failSave && args[0] === "--save-subtitle-file"
+          ...(args[0] === "--translate-cue-file"
+            ? { translation: "重译" }
+            : failSave && args[0] === "--save-subtitle-file"
             ? { code: "subtitle.editConflict", message: "changed externally" }
             : {
                 snapshot: {
@@ -103,6 +105,32 @@ function fixture() {
     },
   };
 }
+
+test("retranslation uses the current subtitle languages and only returns a draft", async () => {
+  const f = fixture();
+  Object.assign(f.context.files[0], { sourceLanguage: "en", targetLanguage: "zh" });
+  f.context.translationGlossary = "甲=乙";
+  const handlers = {};
+  f.controller.register({ onMessage: (key, handler) => { handlers[key] = handler; } });
+  await f.controller.open("/library/video.ass");
+  const sessionId = f.messages.at(-1).sessionId;
+  const payload = { sessionId, requestId: "1", source: "changed" };
+  await handlers.translateSubtitleCue(payload);
+  assert.deepEqual(f.messages.at(-1), {
+    sessionId, requestId: "1", status: "translated", translation: "重译",
+  });
+  const request = JSON.parse(f.writes.find((entry) => entry.content).content);
+  assert.equal(request.translationGlossary, "甲=乙");
+  assert.equal(request.source, "changed");
+  assert.equal(request.targetLanguage, "zh");
+  assert.equal(f.reloads.length, 0);
+  f.delay();
+  const late = handlers.translateSubtitleCue(payload);
+  f.context.mediaPath = "/other.mp4";
+  f.release();
+  await late;
+  assert.equal(f.messages.at(-1).status, "translationError");
+});
 
 test("editor saves canonical text through a temporary request file and reloads once", async () => {
   const f = fixture();

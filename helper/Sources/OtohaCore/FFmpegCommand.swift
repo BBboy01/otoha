@@ -19,12 +19,20 @@ public enum FFmpegCommand {
     public static func arguments(
         configuration: JobConfiguration,
         outputURL: URL,
-        audioFormat: AudioFormatSpecification = .speechDefault
+        audioFormat: AudioFormatSpecification = .speechDefault,
+        resumeTime: Double = 0
     ) -> [String] {
-        [
+        var arguments = [
             "-nostdin", "-hide_banner", "-loglevel", "error",
             "-i", configuration.mediaURL.path,
             "-map", "0:\(configuration.audioStreamIndex)",
+        ]
+        if resumeTime > 0 {
+            // Speech timestamps count samples in the decoded WAV, excluding gaps in the input PTS.
+            let sample = String(format: "%.0f", resumeTime * Double(audioFormat.sampleRate))
+            arguments += ["-af", "aresample=\(audioFormat.sampleRate),atrim=start_sample=\(sample),asetpts=N/SR/TB"]
+        }
+        return arguments + [
             "-vn", "-ac", String(audioFormat.channelCount), "-ar", String(audioFormat.sampleRate),
             "-c:a", audioFormat.codec, "-f", "wav", outputURL.path,
         ]
@@ -186,6 +194,7 @@ public enum FFmpegExtractor {
         outputURL: URL,
         cancellationFileURL: URL,
         audioFormat: AudioFormatSpecification = .speechDefault,
+        resumeTime: Double = 0,
         emit: @Sendable (HelperEvent) -> Void = { _ in }
     ) async throws -> Double {
         try configuration.validate()
@@ -200,7 +209,7 @@ public enum FFmpegExtractor {
 
         let process = Process()
         process.executableURL = ffmpegURL
-        process.arguments = FFmpegCommand.arguments(configuration: configuration, outputURL: outputURL, audioFormat: audioFormat)
+        process.arguments = FFmpegCommand.arguments(configuration: configuration, outputURL: outputURL, audioFormat: audioFormat, resumeTime: resumeTime)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do {

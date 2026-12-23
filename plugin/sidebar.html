@@ -36,6 +36,12 @@
     <script defer src="sidebar-state.js"></script>
     <script defer src="sidebar-render.js"></script>
     <script defer src="sidebar-preflight.js"></script>
+    <script defer src="sidebar-queue.js"></script>
+    <link rel="stylesheet" href="subtitle-browser.css" />
+    <script defer src="subtitle-browser.js"></script>
+    <link rel="stylesheet" href="version-panel.css" />
+    <script defer src="version-panel.js"></script>
+    <script defer src="home-actions.js"></script>
     <script defer src="sidebar.js"></script>
     <script defer src="sidebar-deletion.js"></script>
     <script defer src="sidebar-selects.js"></script>
@@ -54,15 +60,19 @@
         <div class="section-heading">
           <h1 id="subtitle-heading">字幕</h1>
         <div class="subtitle-actions">
-          <button id="subtitle-associate" class="icon-button" type="button" title="关联已有字幕" aria-label="关联已有字幕"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
           <button id="edit-subtitle-button" class="icon-button" type="button" title="校对字幕" aria-label="校对字幕"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" /></svg></button>
           <button id="open-export" class="icon-button" type="button" title="导出字幕" aria-label="导出字幕"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" /></svg></button>
-          <button id="delete-button" class="icon-button delete-trigger" type="button" title="删除所选字幕" aria-label="删除所选字幕"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></button>
+          <button id="more-actions" type="button" class="icon-button" aria-expanded="false" aria-controls="action-list" title="更多操作" aria-label="更多操作">⋯</button>
+          <div id="action-list" hidden>
+            <button type="button" id="manage-versions">管理与对比版本</button>
+            <button type="button" id="subtitle-associate">关联已有字幕</button>
+            <button type="button" id="show-in-finder">在 Finder 中显示</button>
+            <button id="delete-button" class="delete-trigger" type="button">删除所选字幕</button>
+          </div>
         </div>
         </div>
         <p id="subtitle-library-error" class="inline-error" role="status" hidden></p>
         <div class="subtitle-group">
-          <h3>语言与版本</h3>
           <div class="language-grid">
             <div id="source-language-field">
               <label for="source-language">源语言</label>
@@ -112,12 +122,13 @@
         </div>
       </fieldset>
 
+      <section id="subtitle-browser" hidden></section>
       <section id="generation-options" aria-labelledby="generation-heading">
-        <h3 id="generation-heading">生成</h3>
+        <h3 id="generation-heading"><button type="button" id="toggle-generation" aria-controls="job-form" aria-expanded="true">生成字幕</button></h3>
         <form id="job-form" aria-labelledby="generation-heading">
         <fieldset id="generation-source" class="generation-source">
           <legend><span>字幕来源</span>
-            <button id="import-subtitle" class="icon-button" type="button" title="导入 SRT" aria-label="导入 SRT"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></svg></button>
+            <button id="import-subtitle" class="status-action" type="button" title="导入 SRT" aria-label="导入 SRT">导入 SRT</button>
           </legend>
           <div class="generation-source-options segmented-options">
           <label><input type="radio" name="generation-source" value="audio" checked />从音轨生成</label>
@@ -149,6 +160,8 @@
           <details id="resource-help" hidden><summary>下载翻译资源</summary><p>系统设置 → 通用 → 语言与地区 → 翻译语言。下载所选的源语言和目标语言，完成后重新检查。</p></details>
           <button id="check-languages" class="icon-button" type="button" title="重新检查语言资源" aria-label="重新检查语言资源" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></svg></button>
         </div>
+        <button type="button" id="suggest-language" class="status-action" hidden></button>
+        <p id="generation-plan"></p>
         <button id="start-button" class="primary" type="submit">生成</button>
         </form>
         <section id="job-status" class="job-status" hidden>
@@ -172,6 +185,16 @@
           <p id="job-detail-message" class="job-detail" role="alert" hidden></p>
           <button id="job-edit" class="status-action" type="button" hidden>校对字幕</button>
         </section>
+        <details id="generation-queue">
+          <summary>批量生成</summary>
+          <p id="queue-feedback" role="status"></p>
+          <div id="queue-files"></div>
+          <div class="queue-actions">
+            <button type="button" id="queue-refresh" class="status-action">刷新列表</button>
+            <button type="button" id="queue-start" class="secondary" disabled>开始批量生成</button>
+            <button type="button" id="queue-stop" class="secondary" hidden>停止队列</button>
+          </div>
+        </details>
       </section>
 
       <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">

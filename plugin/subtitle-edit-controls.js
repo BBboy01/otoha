@@ -50,6 +50,30 @@ window.createSubtitleEditControls = function (api) {
   error.setAttribute("role", "status");
   root.append(error);
   const undo = api.undoButton;
+  const toolbar = document.createElement("div");
+  toolbar.className = "editor-review";
+  disclosure.after?.(toolbar);
+  target = toolbar;
+  const review = field("已校对", "checkbox");
+  review.addEventListener("change", () => api.review(review.checked));
+  const translate = button("重新翻译", api.translate);
+  const replay = button("↺", api.replay);
+  replay.className = "icon-button";
+  replay.title = "重播当前句 (⌘R)";
+  replay.setAttribute("aria-label", "重播当前句");
+  api.next?.before(replay);
+  const warnings = document.createElement("output");
+  warnings.className = "editor-quality";
+  toolbar.append(warnings);
+  const filters = [
+    ["all", "全部"],
+    ["unreviewed", "未校对"],
+    ["modified", "已修改"],
+    ["issues", "有问题"],
+  ].map(([value, label]) => {
+    const node = button(label, () => api.filter(value));
+    return { node, value, label };
+  });
   undo.addEventListener("click", () => {
     if (!undo.disabled) api.undo();
   });
@@ -146,6 +170,22 @@ window.createSubtitleEditControls = function (api) {
     input.min = "0";
     input.step = "0.01";
   }
+  let requestedTime = null;
+  for (const input of [start, end]) {
+    const point = input === start ? "起点" : "终点";
+    button("当前播放时间作" + point, () => {
+      requestedTime = input;
+      refreshPlayback();
+    });
+  }
+  for (const delta of [-100, 100]) {
+    button(delta < 0 ? "本句 −100 ms" : "本句 +100 ms", () => {
+      const cues = api.getCues().slice(),
+        i = api.getIndex();
+      cues[i] = tools.shift([cues[i]], delta)[0];
+      api.change(cues);
+    });
+  }
   button("应用时间", () => {
     const cues = api.getCues().map((cue) => ({ ...cue })),
       cue = cues[api.getIndex()];
@@ -159,6 +199,15 @@ window.createSubtitleEditControls = function (api) {
   });
   const loop = field("循环当前句", "checkbox");
   loop.addEventListener("change", () => api.loop(loop.checked));
+  const offset = field("整体偏移（毫秒）", "number");
+  offset.step = "100";
+  offset.value = "0";
+  button("应用到全部字幕", () => {
+    const delta = Number(offset.value);
+    if (!delta) throw Error("请输入非零偏移量。");
+    api.change(tools.shift(api.getCues(), delta));
+    offset.value = "0";
+  });
   target = group("合并与拆分");
   button("合并下一句", () =>
     api.change(tools.merge(api.getCues(), api.getIndex())),
@@ -172,6 +221,11 @@ window.createSubtitleEditControls = function (api) {
   }
   splitTime.min = "0";
   splitTime.step = "0.01";
+  button("使用文本光标位置", () => {
+    sourceAt.value = api.cursor("source");
+    if (!translationAt.parentElement.hidden)
+      translationAt.value = api.cursor("translation");
+  }).className = "editor-tool-wide";
   let awaitingPlayback = false;
   function refreshPlayback() {
     awaitingPlayback = Boolean(disclosure.open);
@@ -203,6 +257,9 @@ window.createSubtitleEditControls = function (api) {
     ),
   ).className = "editor-tool-wide";
   target = group("草稿与历史");
+  const automatic = field("自动保存字幕", "checkbox");
+  automatic.parentElement.className += " editor-tool-wide";
+  automatic.addEventListener("change", () => api.autoSave(automatic.checked));
   const restoreDraft = button("恢复草稿", api.restoreDraft),
     discard = button("丢弃草稿", api.discardDraft);
   const history = document.createElement("select");
@@ -223,13 +280,58 @@ window.createSubtitleEditControls = function (api) {
     updatePlayback(playback) {
       if (!awaitingPlayback || !disclosure.open) return;
       awaitingPlayback = false;
+      if (requestedTime) {
+        if (Number.isFinite(playback?.position))
+          requestedTime.value = Number(playback.position.toFixed(3));
+        requestedTime = null;
+        return;
+      }
       splitTime.value = splitPosition(playback);
     },
-    render({ session, undo: count, disabled, looping, unresolvedDraft }) {
+    render({
+      session,
+      undo: count,
+      disabled,
+      looping,
+      unresolvedDraft,
+      issues = [],
+      modified = [],
+      reviewed = new Set(),
+      filter = "all",
+      autoSave,
+      translating,
+    }) {
       if (lastSession !== session.sessionId) {
         lastSession = session.sessionId;
         disclosure.open = false;
         awaitingPlayback = false;
+        requestedTime = null;
+        error.textContent = "";
+      }
+      const index = api.getIndex();
+      const locked = disabled || unresolvedDraft;
+      review.checked = reviewed.has(index);
+      review.disabled = locked;
+      automatic.checked = !!autoSave;
+      replay.disabled = disabled;
+      translate.hidden = session.snapshot?.mode === "source";
+      translate.disabled =
+        locked || translating || !api.getCues()[index]?.source.trim();
+      translate.textContent = translating ? "翻译中…" : "重新翻译";
+      warnings.textContent = issues[index]?.join(" · ") || "";
+      warnings.hidden = !warnings.textContent;
+      const counts = {
+        all: api.getCues().length,
+        unreviewed: api.getCues().length - reviewed.size,
+        modified: modified.filter(Boolean).length,
+        issues: issues.filter((list) => list.length).length,
+      };
+      summary.textContent =
+        "校对工具 · 已校对 " + reviewed.size + " / " + counts.all;
+      for (const { node, value, label } of filters) {
+        node.textContent = label + " " + counts[value];
+        node.disabled = locked || !counts[value];
+        node.setAttribute("aria-pressed", String(filter === value));
       }
       for (const control of root.querySelectorAll("input,select,button"))
         control.disabled = disabled || unresolvedDraft;
@@ -238,6 +340,8 @@ window.createSubtitleEditControls = function (api) {
       const cue = api.getCues()[api.getIndex()];
       const key = cue ? `${cue.id}:${cue.start}:${cue.end}` : "";
       if (key !== lastCue) {
+        requestedTime = null;
+        sourceAt.value = translationAt.value = "";
         lastCue = key;
         start.value = cue?.start ?? "";
         end.value = cue?.end ?? "";

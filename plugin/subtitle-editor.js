@@ -42,6 +42,83 @@
   let undo = [];
   let looping = false;
   let unresolvedDraft = false;
+  let editError = "";
+  let translating = null,
+    requestId = 0;
+  let videoIndex = -1,
+    savedFocus = null;
+  let autoSave = false,
+    saveTimer = null;
+  let reviewed = new Set(),
+    visible = null,
+    filter = "all";
+  let checkedDrafts,
+    issues = [],
+    modified = [];
+  const positionOf = (i) => (visible ? visible.indexOf(i) : i);
+  const rowAt = (i) => (visible ? visible[i] : i);
+  const adjacent = (step) => rowAt(positionOf(index) + step);
+  function inspect() {
+    if (checkedDrafts === drafts) return;
+    checkedDrafts = drafts;
+    issues = window.subtitleEditTools.inspect(drafts, session?.snapshot?.mode);
+    modified = drafts.map(changedCue);
+  }
+  function changedCue(cue, i) {
+    const original = baseline[i];
+    return (
+      !original ||
+      ["start", "end", "source", "translation"].some(
+        (key) => cue[key] !== original[key],
+      )
+    );
+  }
+  function applyFilter(value) {
+    inspect();
+    const rows = drafts
+      .map((_, i) => i)
+      .filter((i) =>
+        value === "issues"
+          ? issues[i].length
+          : value === "modified"
+            ? modified[i]
+            : !reviewed.has(i),
+      );
+    if (value !== "all" && !rows.length) return false;
+    filter = value;
+    visible = value === "all" ? null : rows;
+    refreshList();
+    if (positionOf(index) < 0) selectCue(rows[0]);
+    else showCue();
+    return true;
+  }
+  function resetFilter() {
+    visible = null;
+    filter = "all";
+  }
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    if (
+      !autoSave ||
+      !session?.snapshot ||
+      !attached() ||
+      composing ||
+      unresolvedDraft ||
+      !dirty()
+    )
+      return;
+    saveTimer = setTimeout(() => {
+      if (
+        !attached() ||
+        composing ||
+        translating ||
+        nodes["discard-dialog"].open ||
+        session.status === "error"
+      )
+        return;
+      if (!drafts.some(invalidCue)) save();
+    }, 3000);
+  }
   const compareDrafts = window.subtitleEditTools.createDirtyCheck();
   const attached = () => !!currentMedia && currentMedia === session?.mediaPath;
   const extras = window.createSubtitleEditControls?.({
@@ -50,18 +127,66 @@
     getCues: () => drafts,
     getIndex: () => index,
     getSnapshot: () => session?.snapshot,
+    previous: nodes.previous,
+    next: nodes.next,
+    replay: () => seek(index, true),
+    cursor: (key) =>
+      window.subtitleEditTools.cursor(
+        nodes[key].value,
+        nodes[key].selectionStart,
+      ),
+    autoSave: (enabled) => {
+      autoSave = enabled;
+      scheduleSave();
+    },
+    filter: applyFilter,
+    review: (enabled) => {
+      if (enabled) reviewed.add(index);
+      else reviewed.delete(index);
+      render();
+    },
+    translate: () => {
+      if (
+        !attached() ||
+        unresolvedDraft ||
+        translating ||
+        session.status === "saving" ||
+        session.snapshot?.mode === "source" ||
+        !drafts[index]?.source.trim()
+      )
+        return;
+      translating = { cue: drafts[index], requestId: String(++requestId) };
+      post("translateSubtitleCue", {
+        sessionId: session.sessionId,
+        requestId: translating.requestId,
+        source: drafts[index].source,
+      });
+      render();
+    },
     refreshPlayback: () =>
       post("refreshSubtitlePlayback", { sessionId: session?.sessionId }),
     change: (next) => {
       if (unresolvedDraft) return;
-      remember();
+      editError = "";
+      const structural = next.length !== drafts.length;
+      remember(structural);
+      if (structural) {
+        const ids = new Set([...reviewed].map((i) => drafts[i]?.id).filter(Boolean));
+        reviewed = new Set();
+        next.forEach((cue, i) => {
+          if (ids.has(cue.id)) reviewed.add(i);
+        });
+        resetFilter();
+      }
       drafts = next;
       index = Math.min(index, drafts.length - 1);
       refreshList();
       showCue();
       queueDraft();
+      scheduleSave();
     },
     select: (position, match) => {
+      if (positionOf(position) < 0) applyFilter("all");
       selectCue(position);
       if (!match) return;
       const field = nodes[match.field];
@@ -70,11 +195,18 @@
     },
     undo: () => {
       if (!unresolvedDraft && undo.length) {
-        drafts = undo.pop();
+        editError = "";
+        const previous = undo.pop();
+        if (previous.reviewed) {
+          reviewed = previous.reviewed;
+          resetFilter();
+        }
+        drafts = previous.cues;
         index = Math.min(index, drafts.length - 1);
         refreshList();
         showCue();
         queueDraft();
+        scheduleSave();
       }
     },
     loop: (enabled) => {
@@ -99,12 +231,19 @@
     },
     discardDraft,
   });
-  function remember() {
-    undo.push(drafts.slice());
+  function remember(structural = false) {
+    undo.push({ cues: drafts.slice(), reviewed: structural ? reviewed : null });
     if (undo.length > 50) undo.shift();
   }
   function refreshList() {
-    cueList.replace(drafts, drafts, baseline, true);
+    const displayed = visible ? visible.map((i) => drafts[i]) : drafts;
+    cueList.replace(
+      displayed,
+      displayed,
+      visible ? visible.map((i) => baseline[i]) : baseline,
+      true,
+    );
+    cueList.setVideoIndex(positionOf(videoIndex), false);
     if (looping) updateLoop();
   }
   function updateLoop() {
@@ -121,7 +260,13 @@
   }
   function queueDraft() {
     clearTimeout(draftTimer);
-    if (!session?.snapshot || unresolvedDraft) return;
+    if (
+      !session?.snapshot ||
+      unresolvedDraft ||
+      composing ||
+      session.status === "saving"
+    )
+      return;
     if (!dirty()) {
       if (draftTimer || session.snapshot.draft) discardDraft();
       draftTimer = null;
@@ -153,8 +298,8 @@
     viewport: nodes.cue,
     count: nodes.count,
     videoMarker: document.getElementById("editor-video-marker"),
-    onSelect: selectCue,
-    onSeek: seek,
+    onSelect: (i) => selectCue(rowAt(i)),
+    onSeek: (i) => seek(rowAt(i)),
   });
   nodes.follow.checked = true;
   const navigate = window.createSidebarNavigation(
@@ -164,20 +309,27 @@
   const discardMotion = window.createDialogMotion(
     nodes["discard-dialog"],
     nodes.close,
-    () => discardMotion.close(),
+    keepEditing,
   );
-  function seek(position = index) {
+  function keepEditing() {
+    discardMotion.close();
+    scheduleSave();
+  }
+  function seek(position = index, play = false) {
     if (!attached() || session.status === "saving") return;
     post("seekSubtitleCue", {
       sessionId: session.sessionId,
       index: position,
       time: drafts[position]?.start,
+      ...(play ? { play: true } : {}),
     });
-    cueList.setVideoIndex(position, true);
+    videoIndex = position;
+    cueList.setVideoIndex(positionOf(position), true);
   }
   function selectCue(position) {
     if (
       session?.status === "saving" ||
+      !Number.isInteger(position) ||
       position < 0 ||
       position >= drafts.length ||
       position === index
@@ -203,8 +355,9 @@
     for (const field of [nodes.source, nodes.translation])
       field.disabled = !available || saving || unresolvedDraft;
     cueList.setDisabled(!available || saving);
-    nodes.previous.disabled = saving || index === 0;
-    nodes.next.disabled = saving || index >= drafts.length - 1;
+    nodes.previous.disabled = saving || positionOf(index) <= 0;
+    nodes.next.disabled =
+      saving || positionOf(index) >= (visible?.length ?? drafts.length) - 1;
     nodes.follow.disabled = !available || saving || detached;
     nodes.save.disabled =
       !available || saving || detached || unresolvedDraft || !changed;
@@ -213,14 +366,26 @@
       saving ||
       detached ||
       unresolvedDraft ||
-      index >= drafts.length - 1;
+      nodes.next.disabled;
     nodes.dirty.hidden = !changed;
     nodes.translation.hidden = session.snapshot?.mode === "source";
     const translationLabel = document.querySelector?.(
       'label[for="editor-translation"]',
     );
     if (translationLabel) translationLabel.hidden = nodes.translation.hidden;
+    if (
+      translating &&
+      (translating.cue !== drafts[index] || detached || saving)
+    )
+      translating = null;
+    if (!composing) inspect();
     extras?.render({
+      issues,
+      modified,
+      filter,
+      reviewed,
+      autoSave,
+      translating: !!translating,
       session,
       dirty: changed,
       undo: undo.length,
@@ -230,7 +395,7 @@
     });
     if (available)
       cueList.update(
-        index,
+        positionOf(index),
         drafts[index],
         JSON.stringify(drafts[index]) !== JSON.stringify(baseline[index]),
         composing,
@@ -243,20 +408,21 @@
           ? "请先恢复或丢弃保留的草稿"
           : session.message || "";
     if (nodes.status.textContent !== status) nodes.status.textContent = status;
-    const error = session.status === "error" ? session.message : "";
+    const error = session.status === "error" ? session.message : editError;
     if (nodes.error.textContent !== error) nodes.error.textContent = error;
     nodes.error.hidden = !nodes.error.textContent;
   }
   function showCue(animate = false) {
     const cue = drafts[index];
     if (!cue) return;
-    cueList.select(index, Boolean(animate));
+    cueList.select(positionOf(index), Boolean(animate));
     nodes.source.value = drafts[index].source;
     nodes.translation.value = drafts[index].translation || "";
     nodes.time.textContent = `${time(cue.start)} – ${time(cue.end)}`;
     render();
   }
   function close(discard = false) {
+    clearTimeout(saveTimer);
     if (session?.status === "saving") return;
     preserveDraftOnClose = !discard;
     clearTimeout(draftTimer);
@@ -273,35 +439,48 @@
     if (dirty()) discardMotion.open();
     else close();
   }
+  function invalidCue(text) {
+    return (
+      !text.source.trim() ||
+      (session.snapshot.mode !== "source" && !text.translation?.trim()) ||
+      !Number.isFinite(text.start) ||
+      !Number.isFinite(text.end) ||
+      text.start < 0 ||
+      text.end <= text.start
+    );
+  }
   function save(advance = false) {
     if (advance && nodes["save-next"].disabled) return;
     if (advance && !dirty()) {
-      selectCue(index + 1);
+      reviewed.add(index);
+      selectCue(adjacent(1));
       nodes.source.focus();
       return;
     }
     if (nodes.save.disabled) return;
-    const invalid = drafts.findIndex(
-      (text) =>
-        !text.source.trim() ||
-        (session.snapshot.mode !== "source" && !text.translation?.trim()) ||
-        !Number.isFinite(text.start) ||
-        text.start < 0 ||
-        text.end <= text.start,
-    );
+    const invalid = drafts.findIndex(invalidCue);
     if (invalid >= 0) {
+      if (positionOf(invalid) < 0) applyFilter("all");
       index = invalid;
       showCue();
-      session = {
-        ...session,
-        status: "error",
-        message: "每句字幕都需要原文和译文。",
-      };
+      editError = "每句字幕都需要原文和译文。";
       render();
       (drafts[index].source.trim() ? nodes.translation : nodes.source).focus();
       return;
     }
     advanceAfterSave = advance;
+    editError = "";
+    const field = document.activeElement;
+    savedFocus =
+      !advance && [nodes.source, nodes.translation].includes(field)
+        ? {
+            field,
+            start: field.selectionStart,
+            end: field.selectionEnd,
+            scrollTop: nodes.fields.scrollTop,
+          }
+        : null;
+    clearTimeout(saveTimer);
     clearTimeout(draftTimer);
     session = { ...session, status: "saving" };
     render();
@@ -318,6 +497,34 @@
     });
   }
   iina.onMessage("editor", (next) => {
+    if (next.status === "translated" || next.status === "translationError") {
+      if (
+        session?.sessionId !== next.sessionId ||
+        !translating ||
+        translating.requestId !== next.requestId
+      )
+        return;
+      const pending = translating;
+      translating = null;
+      if (
+        !composing &&
+        attached() &&
+        pending.cue === drafts[index] &&
+        next.status === "translated" &&
+        next.translation?.trim()
+      ) {
+        editError = "";
+        if (nodes.translation.value === next.translation) scheduleSave();
+        else {
+          nodes.translation.value = next.translation;
+          handleInput();
+        }
+      } else if (next.status === "translationError") {
+        editError = next.message || "翻译失败";
+      }
+      render();
+      return;
+    }
     if (next.playback) window.subtitleEditorPlayback = next.playback;
     if (next.status === "playback") {
       if (session?.sessionId === next.sessionId)
@@ -338,8 +545,10 @@
       return;
     }
     if (next.status === "closed") {
+      clearTimeout(saveTimer);
       if (session && preserveDraftOnClose && session.snapshot) {
         draftSessions.set(draftKey(session), {
+          reviewed,
           drafts: drafts.map((draft) => ({ ...draft })),
           index,
           scrollTop: nodes.fields.scrollTop,
@@ -369,6 +578,14 @@
     const fresh = session?.sessionId !== next.sessionId;
     session = { ...session, ...next };
     if (fresh) {
+      editError = "";
+      videoIndex = -1;
+      savedFocus = null;
+      translating = null;
+      composing = autoSave = false;
+      clearTimeout(saveTimer);
+      resetFilter();
+      reviewed = new Set();
       clearTimeout(draftTimer);
       draftTimer = null;
       cueList.setVideoIndex(-1, false);
@@ -387,6 +604,7 @@
     }
     if (next.status === "error") advanceAfterSave = false;
     if (next.snapshot && (next.status === "ready" || next.status === "saved")) {
+      editError = "";
       clearTimeout(draftTimer);
       draftTimer = null;
       if (next.status === "saved") undo = [];
@@ -401,48 +619,75 @@
         : baseline.map((text) => ({ ...text }));
       index = Math.min(cached?.index ?? index, drafts.length - 1);
       nodes.fields.scrollTop = cached?.scrollTop || 0;
-      cueList.replace(drafts, drafts, baseline, next.status === "saved");
+      if (cached?.reviewed) reviewed = cached.reviewed;
+      if (visible && visible.some((i) => i >= drafts.length)) resetFilter();
       const advance = next.status === "saved" && advanceAfterSave;
       if (next.status === "saved") draftSessions.delete(draftKey(next));
       if (advance) {
-        index = Math.min(index + 1, drafts.length - 1);
+        reviewed.add(index);
+        index = Math.min(adjacent(1) ?? index, drafts.length - 1);
         advanceAfterSave = false;
       }
+      refreshList();
       showCue(advance);
       if (nodes.follow.checked && (fresh || initialSnapshot || advance)) seek();
       if (next.status === "ready" || advance) nodes.source.focus();
     }
     render();
+    if (savedFocus && ["saved", "error"].includes(next.status)) {
+      const { field, start, end, scrollTop } = savedFocus;
+      savedFocus = null;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange?.(start, end);
+      nodes.fields.scrollTop = scrollTop;
+    }
   });
   for (const field of [nodes.source, nodes.translation]) {
     field.addEventListener("compositionstart", () => {
       composing = true;
+      clearTimeout(saveTimer);
+      clearTimeout(draftTimer);
     });
     field.addEventListener("compositionend", () => {
       composing = false;
-      render();
-    });
-    field.addEventListener("input", () => {
-      if (!drafts[index] || unresolvedDraft) return;
-      if (
-        drafts[index].source === nodes.source.value &&
-        (drafts[index].translation || "") === nodes.translation.value
-      )
-        return;
-      remember();
-      drafts = drafts.slice();
-      drafts[index] = {
-        ...drafts[index],
-        source: nodes.source.value,
-        translation: nodes.translation.value,
-      };
       queueDraft();
+      scheduleSave();
       render();
     });
+    field.addEventListener("input", handleInput);
+  }
+  function handleInput() {
+    if (!drafts[index] || unresolvedDraft) return;
+    if (
+      drafts[index].source === nodes.source.value &&
+      (drafts[index].translation || "") === nodes.translation.value
+    )
+      return;
+    editError = "";
+    remember();
+    const previous = drafts;
+    drafts = drafts.slice();
+    drafts[index] = {
+      ...drafts[index],
+      source: nodes.source.value,
+      translation: nodes.translation.value,
+    };
+    if (!composing && checkedDrafts === previous) {
+      issues[index] = window.subtitleEditTools.inspectCue(
+        drafts[index],
+        session.snapshot.mode,
+        issues[index].includes("时间重叠"),
+      );
+      modified[index] = changedCue(drafts[index], index);
+      checkedDrafts = drafts;
+    }
+    queueDraft();
+    scheduleSave();
+    render();
   }
   nodes.fields.addEventListener("scroll", queueDraft);
-  nodes.previous.addEventListener("click", () => selectCue(index - 1));
-  nodes.next.addEventListener("click", () => selectCue(index + 1));
+  nodes.previous.addEventListener("click", () => selectCue(adjacent(-1)));
+  nodes.next.addEventListener("click", () => selectCue(adjacent(1)));
   nodes.follow.addEventListener("change", () => {
     cueList.setFollow(nodes.follow.checked);
     if (nodes.follow.checked) seek();
@@ -465,20 +710,29 @@
   nodes.save.addEventListener("click", () => save());
   nodes["save-next"].addEventListener("click", () => save(true));
   nodes.close.addEventListener("click", requestClose);
-  nodes.keep.addEventListener("click", () => discardMotion.close());
+  nodes.keep.addEventListener("click", keepEditing);
   nodes.discard.addEventListener("click", () => close(true));
   nodes["subtitle-editor"].addEventListener("cancel", (event) => {
     event.preventDefault();
     requestClose();
   });
   nodes["subtitle-editor"].addEventListener("keydown", (event) => {
+    if (composing || event.isComposing || nodes["discard-dialog"].open) return;
     if (event.key === "Escape" && !nodes["discard-dialog"].open) {
       event.preventDefault();
       requestClose();
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      const shortcut = {
+        s: () => save(),
+        enter: () => save(true),
+        r: () => seek(index, true),
+        arrowup: () => selectCue(adjacent(-1)),
+        arrowdown: () => selectCue(adjacent(1)),
+      }[event.key.toLowerCase()];
+      if (!shortcut) return;
       event.preventDefault();
-      save();
+      shortcut();
     }
   });
   window.addEventListener("beforeunload", (event) => {
@@ -490,6 +744,7 @@
   window.subtitleEditorUI = {
     onState: (state) => {
       currentMedia = state.media?.path || "";
+      if (!attached()) clearTimeout(saveTimer);
       if (session && currentMedia !== session.mediaPath && looping) {
         looping = false;
         updateLoop();

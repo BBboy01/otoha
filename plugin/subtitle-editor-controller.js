@@ -9,6 +9,7 @@ function createSubtitleEditorController({
   onChanged,
   onSaved,
   seek,
+  play = () => {},
   getPlayback = () => null,
   scheduleLoop = setTimeout,
   unscheduleLoop = clearTimeout,
@@ -67,7 +68,7 @@ function createSubtitleEditorController({
     const responsePath = `@tmp/otoha-edit-response-${Date.now()}-${++sequence}.json`;
     try {
       let argument = JSON.stringify(input);
-      if (command === "--save-subtitle-file") {
+      if (command === "--save-subtitle-file" || command === "--translate-cue-file") {
         temporaryPath = `@tmp/otoha-edit-${Date.now()}-${++sequence}.json`;
         file.write(temporaryPath, argument);
         argument = utils.resolvePath(temporaryPath);
@@ -96,6 +97,11 @@ function createSubtitleEditorController({
         throw Object.assign(new Error(response.message || "字幕保存失败。"), {
           code: response.code,
         });
+      }
+      if (command === "--translate-cue-file") {
+        if (typeof response.translation !== "string" || !response.translation.trim())
+          throw new Error("翻译结果为空，请重试。");
+        return response.translation;
       }
       const snapshot = response.snapshot;
       if (
@@ -241,7 +247,10 @@ function createSubtitleEditorController({
       Number.isFinite(payload.time) && payload.time >= 0
         ? payload.time
         : cue?.start;
-    if (Number.isFinite(time)) seek(time);
+    if (Number.isFinite(time)) {
+      seek(time);
+      if (payload.play === true) play();
+    }
   }
 
   function persistDraft(payload = {}) {
@@ -343,7 +352,36 @@ function createSubtitleEditorController({
     loopTimer = scheduleLoop(tick, 100);
   }
 
+  async function translateCue(payload = {}) {
+    if (!session?.snapshot || session.id !== payload.sessionId) return;
+    const active = session;
+    const reply = { sessionId: active.id, requestId: payload.requestId };
+    try {
+      const context = currentContext();
+      const subtitle = context.files.find(item => item.path === active.input.subtitlePath);
+      if (active.snapshot.mode === "source" || !subtitle.sourceLanguage || !subtitle.targetLanguage)
+        throw new Error("请先选择带语言信息的双语字幕。");
+      if (typeof payload.source !== "string" || !payload.source.trim())
+        throw new Error("请填写原文。");
+      const translation = await request("--translate-cue-file", {
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: `translate-${++sequence}`,
+        source: payload.source,
+        sourceLanguage: subtitle.sourceLanguage,
+        targetLanguage: subtitle.targetLanguage,
+        translationGlossary: context.translationGlossary,
+      });
+      if (session !== active) return;
+      currentContext();
+      send({ ...reply, status: "translated", translation });
+    } catch (error) {
+      if (session === active)
+        send({ ...reply, status: "translationError", message: error.message });
+    }
+  }
+
   function register(sidebar) {
+    sidebar.onMessage("translateSubtitleCue", translateCue);
     sidebar.onMessage("editSubtitle", open);
     sidebar.onMessage("saveSubtitleEdits", save);
     sidebar.onMessage("closeSubtitleEditor", close);
@@ -366,6 +404,15 @@ function createSubtitleEditorController({
     });
   }
   return {
+    readSnapshot(path, context) {
+      return request("--read-subtitle-json", {
+        protocolVersion: PROTOCOL_VERSION,
+        requestId: `browse-${++sequence}`,
+        mediaPath: context.mediaPath,
+        subtitlePath: path,
+        outputDirectoryPath: context.outputDirectoryPath,
+      });
+    },
     open,
     save,
     close,

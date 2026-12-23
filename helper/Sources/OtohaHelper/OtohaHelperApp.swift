@@ -58,6 +58,23 @@ private final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--translate-cue-file") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(60))
+                FileHandle.standardError.write(Data("单句翻译超时，请重试。\n".utf8))
+                exit(EXIT_FAILURE)
+            }
+            backgroundTask = Task { @MainActor in
+                do {
+                    try await CueTranslationCLI.run(arguments: CommandLine.arguments, index: index)
+                    NSApp.terminate(nil)
+                } catch {
+                    FileHandle.standardError.write(Data("单句翻译失败：\(error.localizedDescription)\n".utf8))
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return
+        }
         if SubtitleEditingCLI.run(arguments: CommandLine.arguments) {
             NSApp.terminate(nil)
             return
@@ -143,7 +160,7 @@ private final class HelperAppDelegate: NSObject, NSApplicationDelegate {
                 for: request.mediaURL,
                 rootDirectory: request.rootDirectory
             )
-                .map { SubtitleListingResponse.Entry(path: $0.path, mode: SubtitleLibrary.mode(of: $0)) }
+                .map(SubtitleListingResponse.Entry.init)
             let response = SubtitleListingResponse(rootDirectoryPath: request.rootDirectory.path, files: files)
             var data = try JSONEncoder().encode(response)
             data.append(0x0A)

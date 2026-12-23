@@ -16,6 +16,7 @@
     "backend": "apple",
     "ffmpeg_path": "",
     "output_directory": "",
+    "translation_glossary": "",
     "auto_load": false,
     "default_source_language": "en",
     "default_target_language": "",

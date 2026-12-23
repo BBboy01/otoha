@@ -18,6 +18,7 @@ function createSubtitlePlayback({
   schedule = setTimeout,
 }) {
   let outputPath = null;
+  let activeTrackId = null;
   const state = () => runtimeStore.getState().subtitleLoad;
   function replace(next) {
     runtimeStore.setState((current) => ({
@@ -73,6 +74,7 @@ function createSubtitlePlayback({
       if (!isCurrent()) return;
       const loadedTrack = subtitleTrackManager.find(loadedPath);
       if (loadedTrack && core.subtitle) core.subtitle.id = loadedTrack.id;
+      activeTrackId = loadedTrack?.id;
       subtitleTrackManager.removePrevious(loadedPath);
       if (rememberSelection)
         subtitleSettings.rememberSelection(mediaPath, filePath);
@@ -101,6 +103,7 @@ function createSubtitlePlayback({
 
   function reset() {
     outputPath = null;
+    activeTrackId = null;
     runtimeStore.setState((current) => ({
       ...current,
       subtitleLoad: idleJob(),
@@ -111,6 +114,8 @@ function createSubtitlePlayback({
     load,
     reset,
     currentPath: () => outputPath,
+    loadedPath: () => state().loaded && activeTrackId != null &&
+      String(core.subtitle?.id) === String(activeTrackId) ? outputPath : null,
     clear(path) {
       if (outputPath !== path) return false;
       runtimeStore.begin("display");
