@@ -13,10 +13,13 @@ public struct ASSEditSnapshot: Encodable {
 public struct SubtitleDraft: Codable, Sendable {
     public let revision: String
     public let cues: [ASSEditCue]
+    public let reviewedOrigins: [String]?
     public let index: Int
     public let scrollTop: Double
-    public init(revision: String, cues: [ASSEditCue], index: Int, scrollTop: Double) {
-        self.revision = revision; self.cues = cues; self.index = index; self.scrollTop = scrollTop
+    public init(revision: String, cues: [ASSEditCue], reviewedOrigins: [String]? = nil,
+                index: Int, scrollTop: Double) {
+        self.revision = revision; self.cues = cues; self.reviewedOrigins = reviewedOrigins
+        self.index = index; self.scrollTop = scrollTop
     }
 }
 
@@ -82,6 +85,11 @@ public enum ASSEditStore {
         guard let draft else { if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }; return }
         guard draft.revision.count == 64, !draft.cues.isEmpty, draft.index >= 0, draft.index < draft.cues.count,
               draft.scrollTop.isFinite, draft.scrollTop >= 0 else { throw ASSEditError.invalidEdits }
+        let reviewed = draft.reviewedOrigins ?? []
+        let availableOrigins = Set(draft.cues.flatMap(\.origins))
+        guard reviewed.count <= 100_000, Set(reviewed).count == reviewed.count,
+              reviewed.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 && availableOrigins.contains($0) })
+        else { throw ASSEditError.invalidEdits }
         let data = try JSONEncoder().encode(draft)
         guard data.count <= maximumBytes else { throw ASSEditError.tooLarge }
         try ASSOutput.replace(data, at: destination)

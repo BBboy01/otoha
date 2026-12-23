@@ -51,3 +51,18 @@ public enum TranslationAccumulatorError: Error, Equatable, LocalizedError {
         }
     }
 }
+
+public struct TranslationProgressGate: Sendable {
+    private var lastPercent: Int?
+
+    public init() {}
+
+    public mutating func shouldEmit(_ progress: Double) -> Bool {
+        guard progress.isFinite else { return false }
+        let percent = min(100, max(0, Int(progress * 100)))
+        guard percent > 0 || progress >= 1 else { return false }
+        guard percent != lastPercent else { return false }
+        lastPercent = percent
+        return true
+    }
+}

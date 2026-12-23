@@ -57,6 +57,7 @@
 | 阶段 | 含义 |
 | --- | --- |
 | `checkingEnvironment` | 检查 FFmpeg 和输入文件 |
+| `checkingTranscriptionCache` | 计算媒体摘要并检查转录缓存 |
 | `preparingLanguageResources` | 准备 Apple Speech/Translation 资源 |
 | `extractingAudio` | 从选定音轨提取音频 |
 | `transcribing` | 识别源语言并生成带时间戳的文本 |
@@ -201,7 +202,7 @@ v1 可增加可选字段、独立命令和 registry 条目。改变已有字段�
 
 保存会再次确认目标属于该视频字幕库且不经过符号链接，并在同目录创建独占临时文件、写入/fsync、再次检查版本后 rename 替换。保存失败清理临时文件，旧 ASS 保持完整。版本检查是乐观并发保护，不是跨进程文件锁。
 
-`editor` 消息按 `sessionId` 发送 `loading / ready / saving / saved / error / closed` 快照。输入停止约一秒后，通过同一保存命令的 `action: "draft"` 原子写入 `{revision,cues,index,scrollTop}`，正式 ASS 不变。持久草稿必须明确恢复或丢弃后才能继续修改，revision 冲突时保留草稿、禁止恢复覆盖。`action: "discardDraft"` 清除草稿；`action: "restore"` 携 revision 和 backupID 恢复备份。每次正式保存和恢复先备份现有字节，保留最近 20 个保存前版本；成功才清理草稿，删除字幕时清理其草稿/历史。关闭需要确认，保存中不允许退出。切换视频后保留编辑并禁用保存/定位，回到原视频后可继续。保存后刷新字幕列表和显示缓存；已存在轨道调用一次 `sub-reload`，否则加载一次。校对不修改语言/显示方式记忆。
+`editor` 消息按 `sessionId` 发送 `loading / ready / saving / saved / error / closed` 快照。输入或校对标记变化后，通过同一保存命令的 `action: "draft"` 原子写入 `{revision,cues,reviewedOrigins,index,scrollTop}`，正式 ASS 不变。`reviewedOrigins` 是当前标记 cue 的 origin ID 去重集合；拆分后子句继承来源标记，合并 cue 仅在它的所有来源都已标记时视为已校对。编辑已校对 cue 会清除该标记，撤销可恢复。无正文变更的 review-only 草稿在同一 revision 下自动恢复；含正文变更的草稿仍须明确恢复或丢弃后才能继续修改，revision 冲突时保留草稿、禁止恢复覆盖。旧草稿缺少 `reviewedOrigins` 时按空集合读取。`action: "discardDraft"` 清除草稿；`action: "restore"` 携 revision 和 backupID 恢复备份。每次正式保存和恢复先备份现有字节，保留最近 20 个保存前版本；成功才清理草稿，删除字幕时清理其草稿/历史。关闭需要确认，保存中不允许退出。切换视频后保留编辑并禁用保存/定位，回到原视频后可继续。保存后刷新字幕列表和显示缓存；已存在轨道调用一次 `sub-reload`，否则加载一次。校对不修改语言/显示方式记忆。
 
 ## 10. 导入、缓存和字幕关联
 

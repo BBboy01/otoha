@@ -34,15 +34,17 @@ assert.ok(
 if (input === "--stdin") {
   assert.deepEqual(
     events.map((event) => event.type),
-    ["phase", "phase", "completed", "cancelled", "error"],
+    ["phase", "phase", "phase", "completed", "cancelled", "error"],
   );
   assert.ok(events.every((event) => event.jobId === "contract-job"));
-  assert.equal(events[0].phase, "transcribing");
+  assert.equal(events[0].phase, "checkingTranscriptionCache");
   assert.equal(events[0].progress, undefined);
-  assert.equal(events[1].phase, "translating");
-  assert.equal(events[1].progress, 0.4);
-  assert.equal(events[2].path, "/tmp/contract.ass");
-  assert.equal(events[4].code, "speech.noSpeech");
+  assert.equal(events[1].phase, "transcribing");
+  assert.equal(events[1].progress, undefined);
+  assert.equal(events[2].phase, "translating");
+  assert.equal(events[2].progress, 0.4);
+  assert.equal(events[3].path, "/tmp/contract.ass");
+  assert.equal(events[5].code, "speech.noSpeech");
 } else {
   assert.equal(events.length, 1);
   assert.equal(events[0].type, "error");

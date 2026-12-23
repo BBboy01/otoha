@@ -78,6 +78,7 @@ test("helper protocol v1 rejects malformed event payloads", () => {
 
 test("helper protocol exports the state machine vocabulary", () => {
   assert.deepEqual(EVENT_TYPES, ["phase", "completed", "cancelled", "error"]);
+  assert.ok(JOB_PHASES.includes("checkingTranscriptionCache"));
   assert.ok(JOB_PHASES.includes("saving"));
   assert.ok(ERROR_CODES.includes("speech.noSpeech"));
   assert.ok(ERROR_CODES.includes("ffmpeg.notFound"));

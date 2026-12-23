@@ -542,18 +542,109 @@ test("the initial subtitle follows video even when loading arrives before ready"
 
 test("splitting a cue leaves unrelated review marks attached to their cues and undo restores progress", () => {
   const f = fixture();
-  const first = { ...f.snapshot.cues[0], id: "one" };
-  const second = { ...f.snapshot.cues[1], id: "two" };
+  const first = { ...f.snapshot.cues[0], id: "one", origins: ["one"] };
+  const second = { ...f.snapshot.cues[1], id: "two", origins: ["two"] };
   f.edit.change([first, second]);
   f.edit.review(true);
+  f.edit.change([
+    { ...first, id: "left" },
+    { ...first, id: "right" },
+    { ...second },
+  ]);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  assert.equal(f.edit.getIndex(), 2);
+  f.edit.undo();
+  f.edit.review(false);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  assert.equal(f.edit.getIndex(), 1);
+});
+
+test("review-only progress persists across an editor process restart", () => {
+  const original = fixture();
+  const cues = original.snapshot.cues.map((cue, index) => ({
+    ...cue,
+    id: `origin-${index}`,
+    origins: [`origin-${index}`],
+  }));
+  original.emit("ready", {
+    snapshot: { ...original.snapshot, cues },
+    path: original.snapshot.path,
+  });
+  original.edit.review(true);
+  original.flushDraft();
+  const persisted = original.posts.find(
+    (post) => post.name === "persistSubtitleDraft" && post.payload.draft,
+  );
+  assert.deepEqual(Array.from(persisted.payload.draft.reviewedOrigins), ["origin-0"]);
+
+  const reopened = fixture();
+  reopened.emit("ready", {
+    snapshot: {
+      ...reopened.snapshot,
+      cues,
+      draft: persisted.payload.draft,
+    },
+    path: reopened.snapshot.path,
+  });
+  assert.equal(reopened.node("source").disabled, false);
+  assert.equal(reopened.node("save").disabled, true);
+  reopened.edit.filter("unreviewed");
+  assert.equal(reopened.cueList.total, 1);
+  assert.equal(reopened.edit.getIndex(), 1);
+});
+
+test("closing warns only while review progress is waiting to persist", () => {
+  const f = fixture();
+  assert.equal(f.beforeUnload(), false);
+  f.edit.review(true);
+  assert.equal(f.beforeUnload(), true);
+
+  f.flushDraft();
+  const saved = f.posts.findLast((post) => post.name === "persistSubtitleDraft");
+  f.emit("draftSaved", { draft: saved.payload.draft });
+
+  assert.equal(f.beforeUnload(), false);
+});
+
+test("merging reviewed and unreviewed cues stays unreviewed until the merged cue is reviewed", () => {
+  const f = fixture();
+  const first = { ...f.snapshot.cues[0], id: "one", origins: ["one"] };
+  const second = { ...f.snapshot.cues[1], id: "two", origins: ["two"] };
+  f.edit.change([first, second]);
+  f.edit.review(true);
+  f.edit.change([{ ...first, id: "merged", origins: ["one", "two"] }]);
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  f.edit.review(true);
+  f.flushDraft();
+  const persisted = f.posts.filter(
+    (post) => post.name === "persistSubtitleDraft" && post.payload.draft,
+  ).at(-1);
+  assert.deepEqual(Array.from(persisted.payload.draft.reviewedOrigins), ["one", "two"]);
+});
+
+test("editing a reviewed cue clears its mark and undo restores the mark", () => {
+  const f = fixture();
+  f.edit.review(true);
+  f.input("source", "Edited after review");
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 2);
+
+  f.edit.undo();
+  f.edit.filter("unreviewed");
+  assert.equal(f.cueList.total, 1);
+  assert.equal(f.edit.getIndex(), 1);
+});
+
+test("undoing an unreviewed edit keeps review marks on other cues", () => {
+  const f = fixture();
   f.edit.select(1);
   f.edit.review(true);
   f.edit.select(0);
-  f.edit.change([{ ...first, id: "left" }, { ...first, id: "right" }, { ...second }]);
-  f.edit.filter("unreviewed");
-  assert.equal(f.cueList.total, 2);
+  f.input("source", "Edit an unreviewed cue");
   f.edit.undo();
-  f.edit.review(false);
   f.edit.filter("unreviewed");
   assert.equal(f.cueList.total, 1);
   assert.equal(f.edit.getIndex(), 0);

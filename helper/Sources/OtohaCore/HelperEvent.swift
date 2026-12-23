@@ -35,6 +35,7 @@ public enum HelperErrorCode: String, Codable, Sendable {
 
 public enum JobPhase: String, Codable, Sendable {
     case checkingEnvironment
+    case checkingTranscriptionCache
     case preparingLanguageResources
     case extractingAudio
     case transcribing

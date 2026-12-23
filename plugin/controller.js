@@ -160,6 +160,7 @@ function createJsonLineParser(onEvent, onError = () => {}) {
 function phaseLabel(phase) {
   const labels = {
     checkingEnvironment: "检查环境",
+    checkingTranscriptionCache: "检查转录缓存",
     preparingLanguageResources: "准备语言资源",
     extractingAudio: "提取音轨",
     transcribing: "转录语音",

@@ -227,8 +227,12 @@ function createSubtitleEditorController({
     }
   }
 
-  function close() {
+  async function close() {
     if (session?.status === "saving") return;
+    const active = session;
+    if (!active) return;
+    if (pendingDraft && !(await pendingDraft)) return;
+    if (session !== active) return;
     stopLoop();
     session = null;
     send({ status: "closed" });
@@ -262,7 +266,7 @@ function createSubtitleEditorController({
     )
       return;
     const active = session;
-    pendingDraft = (pendingDraft || Promise.resolve()).then(async () => {
+    pendingDraft = (pendingDraft || Promise.resolve(true)).then(async () => {
       try {
         const snapshot = await request("--save-subtitle-file", {
           ...active.input,
@@ -278,6 +282,7 @@ function createSubtitleEditorController({
             draft: snapshot.draft || null,
           });
         }
+        return true;
       } catch (error) {
         if (session === active)
           send({
@@ -285,6 +290,7 @@ function createSubtitleEditorController({
             status: "draftError",
             message: error.message,
           });
+        return false;
       }
     });
     return pendingDraft;

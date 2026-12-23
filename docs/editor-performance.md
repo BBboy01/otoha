@@ -14,3 +14,11 @@
 复现：`node scripts/benchmark-subtitle-editor.cjs 20af0d7` 与 `node scripts/benchmark-subtitle-editor.cjs`。计时会随机器负载变化。
 
 回归覆盖重复渲染、最新位置/正文、撤销至基线、待确认草稿、快速关闭缓存、新 session 防抖取消、revision 变化和保存失败。回退本 PR 可恢复旧调度与比较，无需迁移。
+
+## 大型字幕列表和状态快照
+
+字幕校对列表使用 25 条窗口化 DOM 行，完整时间轴由固定行高定位。5000 条合成字幕的插件测试验证节点上限、绝对位置和 Home/End 键盘导航。过滤与编辑仍保留完整字幕模型。2026-12-23 在 IINA 1.5.2 原生 WebKit 中加载 5000 条临时字幕，实际生成并加载成功，编辑器无障碍树只保留当前窗口行，End 键跳到第 5000 句。编辑末句后，1 秒防抖写入的草稿 JSON 实测包含 5000 条 cue、索引 4999 和最新正文；立即返回会弹出“放弃修改？”确认框。此次重启后编辑器仍停留在加载态，没有把重启后的草稿恢复算作通过。VoiceOver 尚未验收。
+
+运行时快照压测使用 `node scripts/benchmark-runtime-store.cjs`，环境为 Node v26.15.1、macOS arm64。每组 7 轮、每轮 5000 次进度更新，字幕库分别为 10 和 1000 条，取中位数，实测分别为 2.12 ms 和 2.87 ms。另以同一进程对比当前提交基线和优化实现，在 1000 条字幕库下，中位数由 744.42 ms 降至 2.37 ms。当前实现通过复用已经深冻结的状态分支避免重复克隆字幕库。此 Node 微基准不含消息桥接和 DOM 渲染，数字会随机器负载变化。
+
+helper 启动基准使用 `node scripts/benchmark-helper-launch.cjs <otoha-helper>`，对临时字幕库执行轻量列表命令，排除 FFmpeg、Speech 和 Translation 工作。Node v26.15.1、macOS arm64 环境下，20 次中位数为 80.25 ms，p95 为 84.08 ms。批处理仍按每个媒体使用独立 helper，以保持进程资源释放和逐项取消边界；完整生成耗时需用真实播放列表另行测量。

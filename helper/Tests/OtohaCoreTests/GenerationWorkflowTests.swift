@@ -156,6 +156,99 @@ final class GenerationWorkflowTests: XCTestCase {
         }
         XCTAssertNil(cache.load(key: key))
     }
+
+    func testCacheKeyReportsMonotonicProgressIncludingCompletion() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let media = directory.appendingPathComponent("large.mp4")
+        let chunk = Data(repeating: 0x5A, count: 1024 * 1024)
+        let handle = try FileHandle(forWritingTo: try createFile(media))
+        for _ in 0..<32 { try handle.write(contentsOf: chunk) }
+        try handle.close()
+
+        let progress = ProgressSamples()
+        _ = try TranscriptionCache(directory: directory.appendingPathComponent("Cache"))
+            .key(mediaURL: media, audioStreamIndex: 0, sourceLanguage: "en", onProgress: { progress.append($0) })
+        let values = progress.values
+        XCTAssertEqual(try XCTUnwrap(values.first), 0.03, accuracy: 0.001)
+        XCTAssertEqual(values.last, 1)
+        XCTAssertTrue(zip(values, values.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    func testCacheHashCancellationStopsBeforeTranscription() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let media = directory.appendingPathComponent("large.mp4")
+        let handle = try FileHandle(forWritingTo: createFile(media))
+        let chunk = Data(repeating: 0x5A, count: 1024 * 1024)
+        for _ in 0..<32 { try handle.write(contentsOf: chunk) }
+        try handle.close()
+
+        let cancellationPath = directory.appendingPathComponent("cancel")
+        let configuration = JobConfiguration(
+            mediaURL: media, ffmpegPath: "/usr/bin/true", audioStreamIndex: 0,
+            sourceLanguage: "en", targetLanguage: "", outputDirectory: directory.appendingPathComponent("Subs"),
+            generationMode: .source
+        )
+        let transcriptions = Calls()
+        let events = ProgressSamples()
+        let runner = SubtitleJobRunner(dependencies: .init(
+            prepareTranslation: {},
+            transcribe: {
+                await transcriptions.increment()
+                return TranscriptionOutput(cues: [.init(start: 0, end: 1, source: "Hello")], sourceTimeOffset: 0)
+            },
+            translate: { _ in [] }
+        ))
+
+        do {
+            _ = try await runner.run(
+                configuration: configuration,
+                cancellation: JobCancellationToken(cancellationFileURL: cancellationPath),
+                emit: { event in
+                    guard event.phase == JobPhase.checkingTranscriptionCache.rawValue,
+                          let progress = event.progress else { return }
+                    events.append(progress)
+                    if !FileManager.default.fileExists(atPath: cancellationPath.path) {
+                        _ = FileManager.default.createFile(atPath: cancellationPath.path, contents: Data())
+                    }
+                }
+            )
+            XCTFail("Cancellation during cache hashing must stop the job")
+        } catch is CancellationError {}
+
+        let transcriptionCount = await transcriptions.count
+        XCTAssertEqual(transcriptionCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: configuration.outputDirectory.path))
+        XCTAssertEqual(events.values.first, 0.03)
+        XCTAssertEqual(events.values.count, 1)
+    }
+
+    private func createFile(_ url: URL) throws -> URL {
+        guard FileManager.default.createFile(atPath: url.path, contents: Data()) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return url
+    }
+}
+
+private final class ProgressSamples: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Double] = []
+
+    var values: [Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func append(_ value: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        storage.append(value)
+    }
 }
 
 private actor Calls {

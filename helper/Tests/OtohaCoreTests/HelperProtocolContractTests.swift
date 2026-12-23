@@ -5,6 +5,7 @@ import XCTest
 final class HelperProtocolContractTests: XCTestCase {
     func testSwiftEventsAreConsumedByProductionJavaScriptParser() throws {
         let events: [HelperEvent] = [
+            .phase(.checkingTranscriptionCache, message: "Checking transcription cache"),
             .phase(.transcribing, message: "Listening"),
             .phase(.translating, message: "Translating", progress: 0.4),
             .completed(path: URL(fileURLWithPath: "/tmp/contract.ass")),

@@ -21,15 +21,28 @@ public struct TranscriptionCache: Sendable {
     }
 
     public func key(mediaURL: URL, audioStreamIndex: Int, sourceLanguage: String,
-                    checkCancellation: () throws -> Void = {}) throws -> String {
+                    checkCancellation: @Sendable () throws -> Void = {},
+                    onProgress: @Sendable (Double) -> Void = { _ in }) throws -> String {
         let handle = try FileHandle(forReadingFrom: mediaURL)
         defer { try? handle.close() }
+        let totalBytes = max(0, (try? mediaURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         var hasher = SHA256()
+        var bytesRead = 0
+        var lastPercent = -1
         while true {
             try checkCancellation()
             guard let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty else { break }
             hasher.update(data: data)
+            bytesRead += data.count
+            if totalBytes > 0 {
+                let percent = min(100, bytesRead * 100 / totalBytes)
+                if percent != lastPercent {
+                    lastPercent = percent
+                    onProgress(Double(percent) / 100)
+                }
+            }
         }
+        if lastPercent != 100 { onProgress(1) }
         hasher.update(data: Data("\n1\n\(mediaURL.standardizedFileURL.path)\n\(audioStreamIndex)\n\(sourceLanguage.lowercased())".utf8))
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }

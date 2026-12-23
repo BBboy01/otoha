@@ -38,7 +38,8 @@
   let advanceAfterSave = false;
   let preserveDraftOnClose = true;
   let composing = false;
-  let draftTimer = null;
+  let draftTimer = null,
+    pendingDraftWrites = 0;
   let undo = [];
   let looping = false;
   let unresolvedDraft = false;
@@ -143,6 +144,7 @@
     review: (enabled) => {
       if (enabled) reviewed.add(index);
       else reviewed.delete(index);
+      queueDraft();
       render();
     },
     translate: () => {
@@ -171,10 +173,12 @@
       const structural = next.length !== drafts.length;
       remember(structural);
       if (structural) {
-        const ids = new Set([...reviewed].map((i) => drafts[i]?.id).filter(Boolean));
+        const ids = new Set(reviewedOrigins());
         reviewed = new Set();
         next.forEach((cue, i) => {
-          if (ids.has(cue.id)) reviewed.add(i);
+          const origins = cueOrigins(cue, i);
+          if (origins.length && origins.every((origin) => ids.has(origin)))
+            reviewed.add(i);
         });
         resetFilter();
       }
@@ -197,7 +201,7 @@
       if (!unresolvedDraft && undo.length) {
         editError = "";
         const previous = undo.pop();
-        if (previous.reviewed) {
+        if (previous.reviewed !== null) {
           reviewed = previous.reviewed;
           resetFilter();
         }
@@ -223,6 +227,7 @@
       if (draft && draft.revision === session.snapshot.revision) {
         unresolvedDraft = false;
         drafts = JSON.parse(JSON.stringify(draft.cues));
+        restoreReviewedOrigins(draft.reviewedOrigins, drafts);
         index = draft.index;
         nodes.fields.scrollTop = draft.scrollTop;
         refreshList();
@@ -231,8 +236,8 @@
     },
     discardDraft,
   });
-  function remember(structural = false) {
-    undo.push({ cues: drafts.slice(), reviewed: structural ? reviewed : null });
+  function remember(preserveReview = false) {
+    undo.push({ cues: drafts.slice(), reviewed: preserveReview ? new Set(reviewed) : null });
     if (undo.length > 50) undo.shift();
   }
   function refreshList() {
@@ -253,13 +258,16 @@
     });
   }
   function discardDraft() {
+    pendingDraftWrites++;
     post("persistSubtitleDraft", {
       sessionId: session?.sessionId,
       discard: true,
     });
   }
   function queueDraft() {
+    const wasScheduled = draftTimer !== null;
     clearTimeout(draftTimer);
+    draftTimer = null;
     if (
       !session?.snapshot ||
       unresolvedDraft ||
@@ -267,25 +275,57 @@
       session.status === "saving"
     )
       return;
-    if (!dirty()) {
-      if (draftTimer || session.snapshot.draft) discardDraft();
-      draftTimer = null;
+    const review = reviewedOrigins();
+    if (!dirty() && !review.length) {
+      if (wasScheduled || pendingDraftWrites || session.snapshot.draft) discardDraft();
       return;
     }
-    draftTimer = setTimeout(persistDraft, 1000);
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      persistDraft();
+    }, 1000);
   }
   function persistDraft() {
+    pendingDraftWrites++;
     post("persistSubtitleDraft", {
       sessionId: session.sessionId,
       draft: {
         revision: session.snapshot.revision,
         cues: JSON.parse(JSON.stringify(drafts)),
+        reviewedOrigins: reviewedOrigins(),
         index,
         scrollTop: nodes.fields.scrollTop,
       },
     });
   }
   const draftSessions = new Map();
+  const cueOrigins = (cue, position) =>
+    Array.isArray(cue?.origins) && cue.origins.length
+      ? cue.origins
+      : cue?.id
+        ? [cue.id]
+        : [`${session?.snapshot?.revision || "legacy"}:${position}`];
+  function reviewedOrigins(cues = drafts, marks = reviewed) {
+    const origins = new Set();
+    for (const position of marks) {
+      for (const origin of cueOrigins(cues[position], position)) origins.add(origin);
+    }
+    return [...origins];
+  }
+  function restoreReviewedOrigins(origins, cues = drafts) {
+    const saved = new Set(Array.isArray(origins) ? origins : []);
+    reviewed = new Set();
+    cues.forEach((cue, position) => {
+      const sourceOrigins = cueOrigins(cue, position);
+      if (sourceOrigins.length && sourceOrigins.every((origin) => saved.has(origin)))
+        reviewed.add(position);
+    });
+  }
+  function reviewProgressPending() {
+    const stored = new Set(session?.snapshot?.draft?.reviewedOrigins || []);
+    const current = new Set(reviewedOrigins());
+    return stored.size !== current.size || [...current].some((origin) => !stored.has(origin));
+  }
   const post = (name, payload) => iina.postMessage(name, payload);
   const dirty = () => compareDrafts(drafts, baseline);
   const draftKey = (value) =>
@@ -426,8 +466,9 @@
     if (session?.status === "saving") return;
     preserveDraftOnClose = !discard;
     clearTimeout(draftTimer);
+    draftTimer = null;
     if (discard) discardDraft();
-    else if (session?.snapshot && !unresolvedDraft && dirty()) persistDraft();
+    else if (session?.snapshot && !unresolvedDraft && (dirty() || reviewed.size)) persistDraft();
     looping = false;
     updateLoop();
     if (discard && session) draftSessions.delete(draftKey(session));
@@ -482,6 +523,7 @@
         : null;
     clearTimeout(saveTimer);
     clearTimeout(draftTimer);
+    draftTimer = null;
     session = { ...session, status: "saving" };
     render();
     post("saveSubtitleEdits", {
@@ -533,6 +575,7 @@
     }
     if (next.status === "draftSaved") {
       if (session?.sessionId === next.sessionId) {
+        pendingDraftWrites = Math.max(0, pendingDraftWrites - 1);
         session.snapshot.draft = next.draft;
         if (!next.draft) unresolvedDraft = false;
         render();
@@ -540,6 +583,8 @@
       return;
     }
     if (next.status === "draftError") {
+      if (session?.sessionId === next.sessionId)
+        pendingDraftWrites = Math.max(0, pendingDraftWrites - 1);
       nodes.error.textContent = next.message;
       nodes.error.hidden = false;
       return;
@@ -556,7 +601,10 @@
       }
       session = null;
       clearTimeout(draftTimer);
+      draftTimer = null;
+      pendingDraftWrites = 0;
       undo = [];
+      reviewed = new Set();
       baseline = [];
       drafts = [];
       advanceAfterSave = false;
@@ -588,6 +636,7 @@
       reviewed = new Set();
       clearTimeout(draftTimer);
       draftTimer = null;
+      pendingDraftWrites = 0;
       cueList.setVideoIndex(-1, false);
       baseline = [];
       drafts = [];
@@ -608,7 +657,13 @@
       clearTimeout(draftTimer);
       draftTimer = null;
       if (next.status === "saved") undo = [];
-      unresolvedDraft = Boolean(next.snapshot.draft);
+      const storedDraft = next.snapshot.draft;
+      const reviewOnlyDraft = Boolean(
+        storedDraft &&
+        storedDraft.revision === next.snapshot.revision &&
+        JSON.stringify(storedDraft.cues) === JSON.stringify(next.snapshot.cues),
+      );
+      unresolvedDraft = Boolean(storedDraft && !reviewOnlyDraft);
       const initialSnapshot = !drafts.length;
       const key = draftKey(next);
       const cached = draftSessions.get(key);
@@ -616,10 +671,13 @@
       baseline = next.snapshot.cues.map((cue) => ({ ...cue }));
       drafts = cached?.drafts.length
         ? cached.drafts.map((draft) => ({ ...draft }))
-        : baseline.map((text) => ({ ...text }));
-      index = Math.min(cached?.index ?? index, drafts.length - 1);
-      nodes.fields.scrollTop = cached?.scrollTop || 0;
+        : reviewOnlyDraft
+          ? storedDraft.cues.map((draft) => ({ ...draft }))
+          : baseline.map((text) => ({ ...text }));
+      index = Math.min(cached?.index ?? (reviewOnlyDraft ? storedDraft.index : index), drafts.length - 1);
+      nodes.fields.scrollTop = cached?.scrollTop ?? (reviewOnlyDraft ? storedDraft.scrollTop : 0) ?? 0;
       if (cached?.reviewed) reviewed = cached.reviewed;
+      else if (reviewOnlyDraft) restoreReviewedOrigins(storedDraft.reviewedOrigins, drafts);
       if (visible && visible.some((i) => i >= drafts.length)) resetFilter();
       const advance = next.status === "saved" && advanceAfterSave;
       if (next.status === "saved") draftSessions.delete(draftKey(next));
@@ -630,6 +688,7 @@
       }
       refreshList();
       showCue(advance);
+      if (next.status === "saved" && reviewed.size) queueDraft();
       if (nodes.follow.checked && (fresh || initialSnapshot || advance)) seek();
       if (next.status === "ready" || advance) nodes.source.focus();
     }
@@ -647,6 +706,7 @@
       composing = true;
       clearTimeout(saveTimer);
       clearTimeout(draftTimer);
+      draftTimer = null;
     });
     field.addEventListener("compositionend", () => {
       composing = false;
@@ -664,7 +724,8 @@
     )
       return;
     editError = "";
-    remember();
+    remember(true);
+    reviewed.delete(index);
     const previous = drafts;
     drafts = drafts.slice();
     drafts[index] = {
@@ -736,7 +797,7 @@
     }
   });
   window.addEventListener("beforeunload", (event) => {
-    if (dirty()) {
+    if (dirty() || draftTimer !== null || pendingDraftWrites || reviewProgressPending()) {
       event.preventDefault();
       event.returnValue = "";
     }

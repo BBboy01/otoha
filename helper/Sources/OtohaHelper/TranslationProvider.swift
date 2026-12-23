@@ -22,6 +22,7 @@ struct TranslationProvider {
         emit: @escaping @Sendable (HelperEvent) -> Void
     ) async throws -> [String] {
         var translated = try TranslationAccumulator(count: cues.count)
+        var progressGate = TranslationProgressGate()
         let batchSize = 64
         var checkpoint = configuration.map { TranslationCheckpoint(configuration: $0, cues: cues) }
         if let checkpoint {
@@ -29,7 +30,7 @@ struct TranslationProvider {
                 guard let text else { continue }
                 try translated.record(clientIdentifier: String(index), targetText: text, batchRange: cues.indices)
             }
-            if translated.completedCount > 0 {
+            if translated.completedCount > 0, progressGate.shouldEmit(translated.progress) {
                 emit(.phase(.translating, message: "已复用 \(translated.completedCount) 句译文", progress: translated.progress))
             }
         }
@@ -49,7 +50,9 @@ struct TranslationProvider {
                         targetText: response.targetText,
                         batchRange: start..<end
                     )
-                    emit(.phase(.translating, message: "正在翻译字幕", progress: translated.progress))
+                    if progressGate.shouldEmit(translated.progress) {
+                        emit(.phase(.translating, message: "正在翻译字幕", progress: translated.progress))
+                    }
                 }
                 try? checkpoint?.save(translated.translations)
             }
