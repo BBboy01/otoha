@@ -177,3 +177,32 @@ test("structural replacement refreshes the total even when the selected index is
   f.list.select(0);
   assert.equal(f.count.children[1].textContent, " / 1");
 });
+
+test("large cue lists keep only a bounded window of DOM rows and preserve keyboard navigation", () => {
+  const f = fixture();
+  const cues = Array.from({ length: 5_000 }, (_, i) => ({
+    start: i,
+    source: `Source ${i}`,
+    translation: `译文 ${i}`,
+  }));
+  f.list.replace(cues, cues, cues);
+  assert.ok(f.track.children.length <= 25);
+  assert.equal(f.track.style.height, "400000px");
+  assert.equal(f.track.children[0].attributes["aria-posinset"], "1");
+  assert.equal(f.track.children[0].attributes["aria-setsize"], "5000");
+
+  f.list.select(2_500);
+  assert.ok(f.track.children.length <= 25);
+  assert.equal(f.track.children.some((row) => row.id === "subtitle-cue-2500"), true);
+  assert.equal(
+    f.track.children.find((row) => row.id === "subtitle-cue-2500").attributes["aria-posinset"],
+    "2501",
+  );
+  assert.equal(f.track.children.some((row) => row.id === "subtitle-cue-0"), false);
+  f.viewport.listeners.keydown({ key: "End", preventDefault() {} });
+  assert.equal(f.track.children.some((row) => row.id === "subtitle-cue-4999"), true);
+  assert.equal(
+    f.track.children.find((row) => row.id === "subtitle-cue-4999").focusOptions?.preventScroll,
+    true,
+  );
+});

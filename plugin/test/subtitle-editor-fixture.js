@@ -71,13 +71,16 @@ function fixture(
   };
   const posts = [],
     handlers = new Map();
+  const windowListeners = new Map();
   const timers = new Map();
   let timerSequence = 0;
   let cueList, edit;
   const receivedPlayback = [];
   let previousCue = -1;
   const window = {
-    addEventListener() {},
+    addEventListener(name, callback) {
+      windowListeners.set(name, callback);
+    },
     createSubtitleEditControls(api) {
       edit = api;
       return {
@@ -208,6 +211,16 @@ function fixture(
     opener,
     receivedPlayback,
     serialization,
+    beforeUnload() {
+      let prevented = false;
+      windowListeners.get("beforeunload")({
+        preventDefault() {
+          prevented = true;
+        },
+        returnValue: undefined,
+      });
+      return prevented;
+    },
     flushDraft() {
       const pending = [...timers.values()];
       timers.clear();

@@ -82,13 +82,20 @@ public struct TranslationCheckpoint: Sendable {
         guard !configuration.forceTranscription, let data = cache.read(key: key),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
               entry.key == key, entry.cues.count == entry.translations.count else { return }
-        var saved: [TranscribedCue: String] = [:]
+        var saved: [TranscribedCue: [String?]] = [:]
         for (cue, text) in zip(entry.cues, entry.translations) {
-            if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                saved[cue] = text
+            let translation = text.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
             }
+            saved[cue, default: []].append(translation)
         }
-        translations = cues.map { saved[$0] }
+        var occurrences: [TranscribedCue: Int] = [:]
+        translations = cues.map { cue in
+            let occurrence = occurrences[cue, default: 0]
+            occurrences[cue] = occurrence + 1
+            guard let matches = saved[cue], matches.indices.contains(occurrence) else { return nil }
+            return matches[occurrence]
+        }
     }
 
     public mutating func save(_ values: [String?]) throws {

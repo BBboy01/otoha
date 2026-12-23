@@ -41,6 +41,21 @@ test("updateJob merges job fields into the current AppState snapshot", () => {
   assert.notEqual(next.job, initialState.job);
 });
 
+test("runtime store shares deeply frozen branches without retaining mutable inputs", () => {
+  const sourceFile = { path: "/subtitles/one.ass", alias: "one" };
+  const store = createRuntimeStore({
+    subtitleLibrary: { files: [sourceFile] },
+    job: { status: "running", progress: 0 },
+  });
+  const first = store.getState();
+  sourceFile.alias = "changed outside";
+  store.updateJob({ progress: 0.1 });
+
+  assert.notStrictEqual(store.getState(), first);
+  assert.strictEqual(store.getState().subtitleLibrary, first.subtitleLibrary);
+  assert.equal(store.getState().subtitleLibrary.files[0].alias, "one");
+});
+
 test("operation tokens are current only for their latest kind", () => {
   const store = createRuntimeStore({ job: { status: "idle" } });
   const firstMedia = store.begin("media");

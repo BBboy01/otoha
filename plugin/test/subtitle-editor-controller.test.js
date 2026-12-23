@@ -67,6 +67,7 @@ function fixture() {
                       translation: "译文",
                     },
                   ],
+                  ...(request.action === "draft" ? { draft: request.draft } : {}),
                 },
               }),
         });
@@ -96,6 +97,9 @@ function fixture() {
     },
     failSave() {
       failSave = true;
+    },
+    allowSave() {
+      failSave = false;
     },
     delay() {
       delayed = true;
@@ -179,6 +183,45 @@ test("closing without saving never writes subtitles and stale read cannot reopen
     0,
   );
   assert.equal(f.reloads.length, 0);
+});
+
+test("editor close waits for draft persistence and remains open when it fails", async () => {
+  const f = fixture();
+  const handlers = {};
+  f.controller.register({ onMessage: (key, handler) => { handlers[key] = handler; } });
+  await f.controller.open("/library/video.ass");
+  const sessionId = f.messages.at(-1).sessionId;
+  const draft = {
+    revision: "a".repeat(64),
+    cues: [{ id: "cue-1", origins: ["cue-1"], start: 1, end: 2, source: "Source", translation: "译文" }],
+    reviewedOrigins: ["cue-1"],
+    index: 0,
+    scrollTop: 0,
+  };
+  f.delay();
+  const persist = handlers.persistSubtitleDraft({ sessionId, draft });
+  const close = handlers.closeSubtitleEditor();
+  await Promise.resolve();
+  assert.equal(f.controller.isOpen(), true);
+  f.release();
+  await Promise.all([persist, close]);
+  assert.equal(f.controller.isOpen(), false);
+  assert.deepEqual(f.messages.slice(-2).map((message) => message.status), ["draftSaved", "closed"]);
+
+  const retry = fixture();
+  const retryHandlers = {};
+  retry.controller.register({ onMessage: (key, handler) => { retryHandlers[key] = handler; } });
+  await retry.controller.open("/library/video.ass");
+  const retrySession = retry.messages.at(-1).sessionId;
+  retry.failSave();
+  await retryHandlers.persistSubtitleDraft({ sessionId: retrySession, draft });
+  await retryHandlers.closeSubtitleEditor();
+  assert.equal(retry.controller.isOpen(), true);
+  assert.equal(retry.messages.at(-1).status, "draftError");
+  retry.allowSave();
+  await retryHandlers.persistSubtitleDraft({ sessionId: retrySession, draft });
+  await retryHandlers.closeSubtitleEditor();
+  assert.equal(retry.controller.isOpen(), false);
 });
 
 test("conflict preserves the editable snapshot and media switch prevents saving another video's file", async () => {

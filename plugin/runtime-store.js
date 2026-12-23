@@ -1,4 +1,5 @@
 const ALL_OPERATIONS = "all";
+const immutableValues = new WeakSet();
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -6,6 +7,7 @@ function isRecord(value) {
 
 function cloneValue(value, seen = new WeakMap()) {
   if (value === null || typeof value !== "object") return value;
+  if (immutableValues.has(value)) return value;
   if (seen.has(value)) return seen.get(value);
 
   if (Array.isArray(value)) {
@@ -27,8 +29,10 @@ function cloneValue(value, seen = new WeakMap()) {
 
 function freezeValue(value, seen = new WeakSet()) {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
+  if (immutableValues.has(value)) return value;
   seen.add(value);
   Object.keys(value).forEach((key) => freezeValue(value[key], seen));
+  immutableValues.add(value);
   return Object.freeze(value);
 }
 

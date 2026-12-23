@@ -78,6 +78,34 @@ final class GenerationCheckpointTests: XCTestCase {
         XCTAssertThrowsError(try partial.save(["short"]))
     }
 
+    func testDuplicateCueValuesKeepSeparateTranslationsAcrossReordering() throws {
+        let duplicate = TranscribedCue(start: 1, end: 2, source: "Repeat")
+        let other = TranscribedCue(start: 3, end: 4, source: "Other")
+        var checkpoint = TranslationCheckpoint(configuration: job(), cues: [duplicate, other, duplicate])
+        try checkpoint.save(["First translation", "Other translation", "Second translation"])
+
+        let resumed = TranslationCheckpoint(configuration: job(), cues: [other, duplicate, duplicate])
+        XCTAssertEqual(resumed.translations, ["Other translation", "First translation", "Second translation"])
+    }
+
+    func testLargeTranslationCheckpointResumesAfterRepeatedBatchSaves() throws {
+        let cues = (0..<5_120).map { index in
+            TranscribedCue(start: Double(index), end: Double(index) + 0.8,
+                           source: "Subtitle cue number \(index)")
+        }
+        var checkpoint = TranslationCheckpoint(configuration: job(), cues: cues)
+        var translations = Array<String?>(repeating: nil, count: cues.count)
+        for start in stride(from: 0, to: cues.count, by: 64) {
+            for index in start..<min(start + 64, cues.count) {
+                translations[index] = "译文 \(index)"
+            }
+            try checkpoint.save(translations)
+        }
+
+        let resumed = TranslationCheckpoint(configuration: job(), cues: cues)
+        XCTAssertEqual(resumed.translations, translations)
+    }
+
     func testCorruptCheckpointDoesNotBlockNewJob() throws {
         var partial = TranslationCheckpoint(configuration: job(), cues: cues)
         try partial.save(["最初", " ", nil])

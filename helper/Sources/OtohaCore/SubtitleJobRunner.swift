@@ -64,8 +64,18 @@ public struct SubtitleJobRunner: Sendable {
             let cache = TranscriptionCache(directory: configuration.outputDirectory.deletingLastPathComponent()
                 .appendingPathComponent(".TranscriptionCache", isDirectory: true))
             let originalMedia = try TranscriptionMediaSnapshot(configuration.mediaURL)
-            let key = try cache.key(mediaURL: configuration.mediaURL, audioStreamIndex: configuration.audioStreamIndex,
-                                    sourceLanguage: configuration.sourceLanguage, checkCancellation: { try cancellation.check() })
+            emit(.phase(.checkingTranscriptionCache, message: "正在计算媒体摘要并检查转录缓存"))
+            let key = try await Task.detached(priority: .utility) {
+                try cache.key(
+                    mediaURL: configuration.mediaURL,
+                    audioStreamIndex: configuration.audioStreamIndex,
+                    sourceLanguage: configuration.sourceLanguage,
+                    checkCancellation: { try cancellation.check() },
+                    onProgress: { progress in
+                        emit(.phase(.checkingTranscriptionCache, message: "正在检查转录缓存", progress: progress))
+                    }
+                )
+            }.value
             try originalMedia.validate()
             if !configuration.forceTranscription, let cached = cache.load(key: key) {
                 emit(.phase(.transcribing, message: "正在复用已完成的转录"))

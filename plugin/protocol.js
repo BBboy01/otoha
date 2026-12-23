@@ -3,6 +3,7 @@ const PROTOCOL_VERSION = 1;
 const EVENT_TYPES = Object.freeze(["phase", "completed", "cancelled", "error"]);
 const JOB_PHASES = Object.freeze([
   "checkingEnvironment",
+  "checkingTranscriptionCache",
   "preparingLanguageResources",
   "extractingAudio",
   "transcribing",

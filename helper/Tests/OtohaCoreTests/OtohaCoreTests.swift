@@ -412,6 +412,15 @@ final class OtohaCoreTests: XCTestCase {
             XCTAssertEqual($0 as? TranslationAccumulatorError, .invalidResponse)
         }
     }
+
+    func testTranslationProgressGateEmitsOnlyAtWholePercentChanges() {
+        var gate = TranslationProgressGate()
+        let emitted = (1...5_000).filter { gate.shouldEmit(Double($0) / 5_000) }
+
+        XCTAssertEqual(emitted.count, 100)
+        XCTAssertEqual(emitted.first, 50)
+        XCTAssertEqual(emitted.last, 5_000)
+    }
 }
 
 enum FixtureError: Error {
