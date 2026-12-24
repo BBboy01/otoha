@@ -1,128 +1,95 @@
 # 架构说明
 
-Otoha 把 UI 编排、媒体解码、Apple 语言能力和字幕加载拆开。IINA 侧栏只管理用户意图和可重放状态；长任务在随包 helper 中执行；FFmpeg 和 Apple 框架都留在本机。
+Otoha 的侧栏负责交互，IINA 插件主进程管理媒体、任务和字幕轨道。随包的 Swift helper 在本机处理字幕文件，调用 FFmpeg 和 Apple 语言框架。
 
 ## 组件关系
 
 ```mermaid
 flowchart TB
-    subgraph IINA[ IINA 进程 ]
+    subgraph IINA[IINA 插件]
         Sidebar[sidebar.html / sidebar.js]
-        Main[main.js 控制器]
+        Main[main.js 与各操作控制器]
         Store[runtime-store.js]
         Track[subtitle-track-manager.js]
-        Settings[Preferences + video_settings]
+        Settings[插件偏好]
         Sidebar <--> Main
         Main <--> Store
         Main <--> Track
         Main <--> Settings
     end
 
-    Main -->|exec --list-subtitles-json| Helper[OtohaHelper.app]
-    Main -->|exec --request-json JSON| Helper
-    Main -->|touch cancellation file| Helper
+    Main -->|执行命令| Helper[OtohaHelper.app]
+    Helper -->|JSON 或 JSONL| Main
     Helper --> Core[OtohaCore]
-    Core --> Probe[ffprobe / FFmpeg]
-    Core --> Speech[SpeechTranscriber]
-    Core --> Translation[TranslationSession]
-    Core --> ASS[原子写入 ASS]
-    ASS --> Library[字幕库]
-    Library --> Main
-    Main -->|subtitle.loadTrack| IINATrack[IINA 外挂字幕轨道]
+    Helper --> Speech[SpeechTranscriber]
+    Helper --> Translation[TranslationSession]
+    Main -->|批量匹配音轨| Probe[ffprobe]
+    Core -->|读取音轨起始时间| Probe
+    Core --> FFmpeg[FFmpeg]
+    Core <--> Library[字幕库]
+    Track -->|加载或重载| IINATrack[IINA 外挂字幕轨道]
 ```
 
-### 边界与责任
+| 模块 | 责任 |
+| --- | --- |
+| `main.js`、`iina-adapter.js` | 装配控制器和宿主 API，处理媒体切换，向侧栏发布状态 |
+| `runtime-store.js`、`runtime-state.js` | 保存不可变快照和操作令牌，生成用于展示的 `job` |
+| `sidebar.js` 及配套模块 | 推导选择、更新 DOM、发送用户操作，详见[侧栏状态](sidebar-state.md) |
+| `generation-workflow.js`、`generation-queue.js` | 分别编排单次生成和播放列表批量生成 |
+| `subtitle-library-client.js`、`subtitle-settings.js` | 查询字幕库，按视频记忆语言和字幕版本，决定自动加载候选 |
+| `subtitle-playback.js`、`subtitle-track-manager.js` | 准备显示文件，加载并确认轨道，处理重试和旧轨道清理 |
+| `browser-controller.js`、`subtitle-editor-controller.js` | 管理浏览与校对会话，共用字幕快照读取逻辑 |
+| `OtohaHelper` | 解析命令、输出事件，向流水线注入语言预检、转录和翻译实现 |
+| `OtohaCore` | 校验任务、编排生成、处理 FFmpeg、缓存、字幕读写和发布 |
 
-| 模块 | 责任 | 不负责什么 |
+## 生成字幕
+
+| 模式 | 输入与处理 | 输出 |
 | --- | --- | --- |
-| `plugin/main.js` | 依赖装配、宿主生命周期、当前媒体和侧栏状态投影 | 执行生成或字幕加载流水线 |
-| `plugin/generation-workflow.js` | 占用任务槽、预检、helper 事件、取消、完成和清理 | 操作 IINA 字幕轨道 |
-| `plugin/subtitle-playback.js` | 字幕加载、加载确认、重试、显示模式和当前输出路径 | 改写生成任务或字幕库错误 |
-| `plugin/runtime-store.js` / `runtime-state.js` | 保存独立领域状态、操作令牌和兼容 `job` 展示投影 | 保存编辑器草稿或插件偏好 |
-| `plugin/sidebar.js` | 渲染状态、发送用户操作、无障碍属性 | 推断任务真相 |
-| `plugin/subtitle-library-client.js` | 调用 helper 列出当前视频字幕，自动加载已有文件 | 生成字幕内容 |
-| `plugin/subtitle-deletion-controller.js` | 确认单个文件删除并验证 helper 响应 | 直接操作文件系统 |
-| `plugin/subtitle-track-manager.js` | 加载 ASS、按显示模式生成 IINA 内存缓存、移除旧轨道 | 修改源 ASS 文件 |
-| `plugin/subtitle-editor-controller.js` | 隔离校对会话、helper 请求和保存后刷新 | 保存草稿、改变时间或语言记忆 |
-| `plugin/subtitle-editor.js` | 片段导航、原文/译文草稿、未保存确认和焦点恢复 | 写入字幕文件 |
-| `OtohaHelper` | 后台入口、JSONL 输出、系统版本检查、任务生命周期 | 保存插件偏好 |
-| `OtohaCore` | FFmpeg 配置、取消、转录/翻译流水线、ASS 原子发布 | 访问 IINA API |
-| 用户 FFmpeg | 读取视频并提取选定的 FFmpeg stream index | 转录或翻译 |
+| `bilingual` | 选中音轨，获取转录后翻译 | 双语 ASS |
+| `source` | 选中音轨，只转录 | 原文 ASS |
+| `translate` | 从字幕库 ASS 或导入的 SRT 读取原文和时间轴，跳过音轨提取与转录 | 新的双语 ASS |
 
-侧栏状态中的 `jobActive` 表示主进程仍持有任务。Helper 的终止事件可先于进程退出到达；此时显示终止结果，但生成及字幕操作仍保持禁用，直到任务清理完成后的状态更新。取消控件失效时焦点暂留状态文本，任务释放后返回生成按钮。
+1. 单次生成在异步检查前占用任务槽。侧栏请求显示进度页时，主进程等待对应任务的 `progressReady` 再继续。语言预检通过后，插件按模式解析 FFmpeg 路径，调用 helper 的 `--request-json` 并接收 JSONL 事件。
+2. `SubtitleJobRunner` 校验配置，复查语言能力，按需准备翻译资源。音轨模式按媒体路径、完整内容摘要、音频流索引和源语言查找转录缓存。未命中时才用 ffprobe 读取音轨起始时间，再通过 FFmpeg 和 Speech 转录，可从有效的转录检查点继续。
+3. 需要翻译时，helper 分批翻译，复用检查点中时间和原文仍匹配的片段。`forceTranscription` 跳过已有转录和检查点。普通转录缓存写入失败仍可继续生成。
+4. 流水线检查取消状态和译文数量，`ASSOutput.publish` 原子发布 ASS，重名时保留旧版本并为新文件编号。单次生成完成后记忆结果，只有媒体仍匹配时才加载。加载失败可以重试，已保存文件仍在字幕库中。
 
-生成任务、字幕加载与字幕库错误分别由 `generationJob`、`subtitleLoad`、`subtitleLibraryError` 表达，`job` 仅为兼容的展示投影。字幕库失败不会改写正在生成的任务或字幕加载结果，互斥策略读取领域状态与任务槽归属。运行时 store 的变更立即发布完整快照；兼容的局部 `job` 消息也先合并状态，再经过同一个侧栏渲染入口。周期刷新仅用于核对宿主偏好、音轨等外部变化，加载和任务按钮不依赖轮询更新。
+单次音轨提取优先在 FFmpeg 同目录查找 ffprobe，未找到时再查找 helper 的 `PATH`。批量队列直接使用 FFmpeg 同目录的 ffprobe。
 
-## 生成字幕时序
+批量队列只接受播放列表中的本地视频，按路径去重并串行执行音轨生成。队列记录音轨顺序与语言，逐文件用 ffprobe 核对并取得实际流索引。单项失败后继续下一项。成功时记忆结果并按需刷新当前视频的版本列表，刷新时抑制自动加载。
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as 用户
-    participant UI as IINA 侧栏
-    participant Main as 插件 main.js
-    participant Helper as OtohaHelper
-    participant FFmpeg as FFmpeg/ffprobe
-    participant Apple as Speech + Translation
-    participant IINA as IINA 字幕 API
+## 字幕库与播放
 
-    User->>UI: 选择音轨、源语言、目标语言
-    User->>UI: 点击“生成”
-    UI->>Main: start(payload)
-    Main->>Main: 校验本地媒体、语言、FFmpeg、音轨
-    Main->>Helper: --request-json JSON
-    Helper-->>Main: phase checkingEnvironment
-    Helper->>Apple: 准备翻译与转录资源
-    Helper->>FFmpeg: ffprobe + 提取音频
-    FFmpeg-->>Helper: WAV 与时间偏移
-    Helper->>Apple: 转录带时间戳的 cue
-    Apple-->>Helper: 源语言 cue
-    Helper->>Apple: 翻译 cue
-    Apple-->>Helper: 译文 cue
-    Helper->>Helper: 写临时 ASS，成功后原子替换
-    Helper-->>Main: completed(path)
-    Main->>IINA: loadTrack(path)
-    IINA-->>Main: track-list 确认
-    Main-->>UI: completed / load-error
-```
-
-## 自动加载
-
-自动加载统一在 Otoha 全局设置的“播放”中配置，侧栏不提供重复开关。打开视频后，插件调用 helper 的 `--list-subtitles-json` 查询字幕库。只有自动加载开启且列表非空时，插件才加载字幕；生成仍由用户手动触发。用户侧行为见 [README](../README.md#使用)。
-
-ASS 是字幕库中的规范文件；SRT 导出副本统一写入字幕库根目录下的 `Exports` 子目录，支持原文、译文或双语文本，不污染视频目录。导出保留时间轴，只承诺字幕文本与时间，不保留 ASS 样式；重名文件使用编号副本，避免覆盖用户文件。导出完成后可从侧栏在 Finder 中定位文件。IINA 1.5.0 的 `utils.chooseFile` 在取消时不结束 Promise，因此不使用其原生目录面板。
+- **版本与自动加载**　`--list-subtitles-json` 查询字幕库中当前视频对应的目录，按修改时间从新到旧列出字幕，同一时间按文件名排序。启用自动加载且操作空闲时，依次选择有效的首选版本、上次选择、列表第一项。`video_settings` 按视频保存版本路径、别名、校对和导入标记，修改别名不会重命名文件。
+- **显示与轨道**　默认双语显示且无需调整样式时可直接加载源 ASS。其他显示模式或样式使用 `@data` 下的显示副本。插件加载或重载后通过 `track-list` 确认轨道，再清理旧显示轨道。
+- **浏览与收藏**　浏览器按当前媒体和字幕路径读取快照。版本对比按时间区间匹配片段，`subtitle_favorites` 按视频、字幕文件、时间区间及重复出现的次序记录收藏。
+- **校对与草稿**　编辑器支持修改文本、调整时间、拆分和合并片段。草稿包含已校对标记，同一版本可自动恢复仅含标记的草稿。恢复正文需用户确认。可选的自动写回与保存草稿分开。写回时 `ASSEditStore` 核对路径和文件版本，备份并原子替换，随后插件刷新列表和显示轨道。详见[字幕校对](runtime-state-and-protocol-v1.md#9-字幕校对)。
+- **导出**　`--export-srt-json` 将原文、译文或双语文本与时间轴写入字幕库的 `Exports`，不保留 ASS 样式。重名时创建编号副本。
 
 ## 异步任务与取消
 
-语言选择触发 `language-preflight-client.js` 调用 helper `--check-languages-json`，结果按媒体、语言对和请求序号隔离。Swift 通过 `SpeechTranscriber.supportedLocale`、`AssetInventory.status` 和高保真 `LanguageAvailability` 读取本机能力；Speech 预检和实际准备共享同一 transcriber 创建逻辑。预检不读取媒体或创建输出目录。`SubtitleJobRunner` 在所有准备和提取工作前复查能力，并在成功保存时才创建输出目录；无法使用的语言对不会启动长任务或改动旧字幕。
+语言选择触发 `language-preflight-client.js` 调用 `--check-languages-json`。预检按媒体、语言、模式和请求序号隔离，不读取媒体内容或创建输出目录。
 
-媒体切换、字幕库刷新、显示模式转换和任务启动各自使用 operation token。插件提交异步结果前会核对媒体路径、操作 token 和任务 ID，过期结果直接丢弃。切换到新视频时，插件写入取消标记，helper 终止当前任务并清理临时目录，不发布半成品。
+运行时状态变更立即推送快照。生成、加载和字幕库错误分别由 `generationJob`、`subtitleLoad`、`subtitleLibraryError` 表达。`job` 用于展示，`jobActive` 表示单次任务或批量队列仍占用生成入口。收到终态后可能还要等待进程退出和清理完成，按钮可用性遵循[操作互斥策略](operation-policy.md)。
 
-`job-controller.js` 同时拥有任务的开始与结束时间；`runtime-store.js` 保存带时间戳的任务快照，侧栏只负责格式化耗时。helper 没有可靠百分比的阶段保持不确定进度。取消请求后不再接受阶段更新，避免迟到事件覆盖取消提示。
-
-转录缓存是可选优化。普通缓存写入或清理 I/O 失败时继续翻译和发布字幕，取消、非法路径和符号链接校验仍会终止任务。缓存键继续包含完整媒体内容摘要，避免仅用文件大小和修改时间误复用转录。
+媒体、字幕库和显示操作使用独立令牌。提交异步结果前，控制器核对相应令牌、路径或会话 ID。切换视频会请求取消旧视频的单次生成，批量队列可继续执行。取消时插件写入当前任务的取消标记，忽略迟到的进度事件。取消队列还会取消待执行项。
 
 ## 文件和进程
 
-```text
-IINA plugin process
-├── plugin/*.js, sidebar.html, preferences.html
-└── @tmp/otoha-<jobId>.cancel          # 取消标记
+| 路径 | 用途 |
+| --- | --- |
+| `bin/OtohaHelper.app/Contents/MacOS/otoha-helper` | 插件包内的 helper 入口 |
+| `@tmp/otoha-<jobId>.cancel` | 当前任务的取消标记 |
+| `@data/otoha-display-*.ass` | 显示副本，源 ASS 保持不变 |
+| `<字幕库>/<media-name>-<sha256-prefix>/*.ass` | 按视频存放字幕版本 |
+| `<字幕库>/.TranscriptionCache`、`<字幕库>/Exports` | 转录缓存、转录与翻译检查点，以及 SRT 导出副本 |
+| `<媒体字幕目录>/.otoha-history-<hash>/` | 每份字幕的 `draft.json` 和保存前备份 |
 
-Plugin package
-└── bin/OtohaHelper.app/Contents/MacOS/otoha-helper
-
-Application Support
-└── Otoha/Subtitles/<media-name>-<sha256-prefix>/*.ass
-```
-
-helper 的后台模式设置 `NSApplicationActivationPolicy.prohibited`，正常任务不创建可见窗口；仅传入 `--ui` 或调试 bundle 环境变量时才启用调试窗口。首次 Apple 资源准备仍可能触发 macOS 自己的权限或下载提示。
-
-字幕校对通过独立读/写命令访问 `ASSEditStore`；它核对当前视频的字幕库路径与文件版本，`ASSEditDocument` 只替换原文/译文文本，`ASSOutput.replace` 原子发布。编辑会话存在期间暂停自动加载和新生成；草稿不进入共享运行状态。保存后刷新列表和当前显示轨道，失败时保留草稿或已保存文件。协议和限制见 [字幕校对](runtime-state-and-protocol-v1.md#7-字幕校对)。
+helper 的普通后台任务使用 `NSApplicationActivationPolicy.prohibited`。调试窗口通过 `--ui` 开启，`OTOHA_DEBUG_BUNDLE=1` 仅向标准错误输出 bundle 标识。导入 SRT 时 `--choose-subtitle-json` 使用系统文件选择面板。首次准备语言资源时 macOS 也可能提示授权或下载。
 
 ## 安全和可靠性边界
 
-- 请求中的媒体、FFmpeg、取消文件和输出路径必须是绝对路径；helper 会在写入前校验语言、音轨、目录和字号范围。
-- ASS 先写临时文件，流水线成功后再替换目标文件；取消、转录失败、翻译不完整不会发布最终文件。
-- 包 verifier 使用资源白名单、helper bundle 元数据、二进制 SHA-256、源码清单和 arm64 Mach-O 检查，避免把未列出的资源或被替换的 helper 打进包。
-- IINA 插件权限、macOS 文件权限和 FFmpeg 本地安装仍由运行环境提供；插件不绕过系统权限。
+- helper 按模式校验路径、语言、音轨和字幕样式。取消、转录失败或翻译不完整时不发布半成品。
+- 打包检查覆盖资源白名单、helper bundle 元数据、二进制 SHA-256、源码清单和 arm64 Mach-O。
+- IINA 插件权限、macOS 文件权限和 FFmpeg 本地安装由运行环境提供。
